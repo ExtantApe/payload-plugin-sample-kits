@@ -51,6 +51,8 @@ Not for human medical or diagnostic testing.
 
 **On its own:** Sample Kits doesn't need any other plugin. It adds its own collections and some fields on your orders and products, and asks your site for access checks, a subjects provider, and, if you want them, `notify` and a payments provider. Without Shipping no labels are bought, and without Wizards `markSampled` takes your own `confirmed` record.
 
+**Needs:** Payload `^3.92.0` as a peer dependency, with React `^19.0.0` optional. No other EXTANT APE plugin is required.
+
 **Works with** (each is an option in [Options](#options); none is imported):
 - **Kitting:** `adapters.kitting`, Kitting's own functions, so built units become kits and packing, shipping and recalls move Kitting's units in the same transaction.
 - **Shipping:** `adapters.shipping`, Shipping's functions, for outbound and return labels, refunds and tracking. It registers its tracking and refund handler at `config.custom.shippingHandlers`.
@@ -59,7 +61,9 @@ Not for human medical or diagnostic testing.
 - **Events:** `adapters.events.dropOffChoices` is yours to map onto event dates, for example from Events' `dropOffDates`. Events knows nothing about kits.
 - **Notifications:** your site can point `notify` at Notifications' `notify`.
 - **Seed:** `adapters.seed` takes the seed plugin's `allow`, for made-up kit stories.
-- **Labels** (not built): `adapters.labels` is typed but not called yet. Kitting's packing station isn't built either.
+- **Labels:** Labels 0.1 is out, but its providers are planned for its 0.3, so `adapters.labels` is typed and not called yet. Kitting's packing station isn't built either.
+
+**Color Theory:** no direct link. Its pages bring no colors of their own and take your site's CSS, so a site styled with Color Theory's `--palette-*` tokens styles them too. Barcodes are drawn in black.
 
 **Family:** Sample Kits sits in the Fulfillment family, with Kitting, Restock, Shipping, Scan, Labels, Wizards, Custody and Sequences, though the families are a working draft and Fulfillment is due to be split into different groups.
 
