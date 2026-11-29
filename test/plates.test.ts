@@ -198,8 +198,12 @@ describe('reading a plate delivery (pure)', () => {
     expect(rows.get(file.toLowerCase())).toMatchObject({ flag: 'CAUTION(made-up)', issues: ['Low signal, noisy', 'Short read'], crl: 0, traceScore: 4, well: 'A1', sampleName: '737373000001' })
     expect(qcRowFor(rows, { trace: file.toUpperCase() })?.well).toBe('A1')
     expect(qcRowFor(rows, { stem: wellStem('A1', '737373000001') })?.well).toBe('A1')
-    expect(qcRowFor(rows, { well: 'b1' })?.sampleName).toBe('x')
-    expect(qcRowFor(rows, { well: 'C1' })).toBeNull()
+    // By well ID only when the row's Sample Name carries the sample's own kit code: never another sample's row.
+    expect(qcRowFor(rows, { well: 'a1', code: '737373000001' })?.crl).toBe(0)
+    expect(qcRowFor(rows, { well: 'a1', code: '737373000002' })).toBeNull()
+    expect(qcRowFor(rows, { well: 'a1' })).toBeNull()
+    expect(qcRowFor(rows, { well: 'b1', code: '737373000001' })).toBeNull()
+    expect(qcRowFor(rows, { well: 'C1', code: '737373000001' })).toBeNull()
     expect(qcSaysNoRead(rows.get(file.toLowerCase()))).toBe(true)
     expect(qcSaysNoRead({ crl: 420, traceScore: 9 })).toBe(true)
     expect(qcSaysNoRead({ crl: 420, traceScore: 41 })).toBe(false)
@@ -367,19 +371,79 @@ describe('samples', () => {
     expect(after.files).toBe(before.files + 1)
   })
 
-  it('takes a held sample once its kit’s batch has shipped, on the same row', async () => {
+  it('keeps a held sample held when it’s sent again with details that would match it, and notes the change', async () => {
+    const code = await returnedKit()
+    const batch = await shippedBatch([code])
+    // No code anywhere: held.
+    const fasta = { name: 'made-up-unnamed.fasta', data: bytes('>made-up-unnamed\nACGTCCCCACGTAAAC\n') }
+    const held = (await receiveSample(await as(labUser), { lab: labA, seq: fasta })) as { result: string; upload: string }
+    expect(held).toMatchObject({ result: 'held', reason: 'noCode' })
+    const asked = accepted.length
+    // The same bytes, now with the kit code as Sample Name: still held, on the same row, and the kit doesn't move.
+    const again = await submitSample(await as(labUser), { lab: labA, sampleName: code, seq: fasta })
+    expect(again).toMatchObject({ ok: true, data: { result: 'held', upload: held.upload, message: 'This sample is already held for us to look at. We’ve noted what changed.' } })
+    expect(accepted.length).toBe(asked)
+    expect((await kit(code)).status).toBe('returned')
+    expect(await batchStatus(batch)).toBe('shipped')
+    const row = (await uploadRows()).find((r) => String(r.id) === held.upload)!
+    expect(row).toMatchObject({ outcome: 'held', reason: 'noCode', kit: null, sampleName: null })
+    expect(row.message).toContain(`Sent again with Sample Name ${code}. The Sample Name, the file name or the header names kit ${code}. Waiting for kit staff.`)
+    expect(row.files).toHaveLength(1)
+    // Sent a third time the same way: the note isn't repeated, and nothing else is written.
+    const before = await footprint()
+    expect(await receiveSample(await as(labUser), { lab: labA, sampleName: code, seq: fasta })).toMatchObject({ result: 'held', reason: 'resent' })
+    expect(await footprint()).toEqual(before)
+    expect(((await payload.findByID({ collection: 'lab-uploads', id: held.upload, ...sys })) as Doc).message).toBe(row.message)
+    expect(await labUploads(await as(labUser), { lab: labA })).toContainEqual(expect.objectContaining({ id: held.upload, outcome: 'held', code: null }))
+  })
+
+  it('keeps a held sample held after its kit’s batch ships', async () => {
     const code = await returnedKit()
     const sample = { lab: labA, seq: seqFile(`${code}.fasta`, 'ACGTCCCCACGT') }
     const held = (await receiveSample(await as(labUser), sample)) as { result: string; upload: string }
     expect(held.result).toBe('held')
     await shippedBatch([code])
-    const taken = (await receiveSample(await as(labUser), sample)) as { result: string; upload: string }
-    expect(taken).toMatchObject({ result: 'received', code, upload: held.upload })
-    const row = (await uploadRows()).find((r) => String(r.id) === held.upload)!
-    expect(row).toMatchObject({ outcome: 'received' })
-    expect(String(row.kit)).toBe(String((await kit(code)).id))
-    // The held copy and the stored result both stay on the row.
-    expect(row.files).toHaveLength(2)
+    expect(await receiveSample(await as(labUser), sample)).toMatchObject({ result: 'held', reason: 'resent', upload: held.upload })
+    expect((await uploadRows()).find((r) => String(r.id) === held.upload)).toMatchObject({ outcome: 'held', kit: null })
+    expect((await kit(code)).status).toBe('returned')
+  })
+
+  it('holds the second well of a plate that names a kit already in another well', async () => {
+    const code = await returnedKit()
+    await shippedBatch([code])
+    const a1 = { lab: labA, plate: PLATE, well: 'A1', seq: seqFile(`${wellStem('A1', code)}.seq`, 'ACGTACGTAAAA', wellStem('A1', code)) }
+    const b1 = { lab: labA, plate: PLATE, well: 'B1', seq: seqFile(`${wellStem('B1', code)}.seq`, 'ACGTACGTCCCC', wellStem('B1', code)) }
+    expect(await receiveSample(await as(labUser), a1)).toMatchObject({ result: 'received', code, rerun: false })
+    const asked = accepted.length
+    const second = await submitSample(await as(labUser), b1)
+    expect(second).toMatchObject({ ok: true, data: { result: 'held', code, message: 'This plate already has that kit in well A1. The sample is held for us to look at.' } })
+    expect(accepted.length).toBe(asked)
+    expect(kept.at(-1)).toMatchObject({ kind: 'held', kit: null, plate: PLATE })
+    expect((await uploadRows()).at(-1)).toMatchObject({ outcome: 'held', reason: 'duplicate', well: 'B1', kit: null, message: `Kit ${code} is already in well A1 of this plate.` })
+    expect((await eventsOf(code)).filter((e) => e.type === 'results-in')).toHaveLength(1)
+    // B1 again as it was: the same held row, nothing new.
+    const before = await footprint()
+    expect(await receiveSample(await as(labUser), b1)).toMatchObject({ result: 'held', reason: 'duplicate' })
+    expect(await footprint()).toEqual(before)
+    // A1 sent again with new bytes is a re-run of the same well, as before; so is the kit on another plate.
+    expect(await receiveSample(await as(labUser), { ...a1, seq: seqFile(`${wellStem('A1', code)}.seq`, 'ACGTACGTGGGG', wellStem('A1', code)) })).toMatchObject({ result: 'received', rerun: true })
+    expect(await receiveSample(await as(labUser), { ...b1, plate: 'Plate_20261121_MadeUp', seq: seqFile(`${wellStem('B1', code)}.seq`, 'ACGTACGTTTTT', wellStem('B1', code)) })).toMatchObject({ result: 'received', rerun: true })
+  })
+
+  it('never takes another sample’s report row found by its well alone', async () => {
+    const code = await returnedKit()
+    await shippedBatch([code])
+    const other = 'A1_other-sample_20261120_101500.ab1'
+    const csv = ['Sample File Name,Sample Name,Well ID,Cap#,Median PUP,Trace Score,CRL,Signal Strength', `${other},other-sample,A1,3,12.5,2,0,800`].join('\r\n')
+    const r = await receiveSample(await as(labUser), { lab: labA, plate: PLATE, well: 'A1', trace: traceFile(`${code}.ab1`), qcCsv: csv })
+    expect(r).toMatchObject({ result: 'received', code })
+    expect((await kit(code)).status).toBe('results-in')
+    expect(accepted.at(-1)!.sample!.qc).toBeNull()
+    // The same row with this kit's code as its Sample Name is this sample's, and fails it.
+    const fresh = await returnedKit()
+    await shippedBatch([fresh])
+    const own = ['Sample File Name,Sample Name,Well ID,Cap#,Median PUP,Trace Score,CRL,Signal Strength', `A2_renamed_20261120_101500.ab1,${fresh},A2,3,12.5,2,0,800`].join('\r\n')
+    expect(await receiveSample(await as(labUser), { lab: labA, plate: 'Plate_20261122_MadeUp', well: 'A2', trace: traceFile(`${fresh}.ab1`), qcCsv: own })).toMatchObject({ result: 'failed', code: fresh })
   })
 })
 
@@ -583,7 +647,11 @@ describe('setting it up', () => {
     expect(page.ok && page.data.upload.plates).toBeUndefined()
     // Without plates a trace isn't a result file, and no QC score fails a preview.
     expect(await matchResults(await as(staff, plain), { lab, items: [{ name: '737373000001.ab1' }, { name: '737373000001.fasta', qc: { crl: 0, traceScore: 0 } }] })).toMatchObject([{ outcome: 'unmatched', reason: 'fileType' }, { outcome: 'unmatched', reason: 'notThisLab' }])
-    expect((await uploadRows(plain)).length).toBe(0)
+    // Without plates there's no lab-uploads collection at all.
+    expect(plain.collections['lab-uploads']).toBeUndefined()
+    expect(plain.config.collections.map((col) => col.slug)).not.toContain('lab-uploads')
+    await kitErr(labUploads(await as(staff, plain), { lab }), 'noPlates')
+    await kitErr(labUploadsForStaff(await as(staff, plain)), 'noPlates')
   })
 
   it('refuses to start with plate options that can’t work', () => {

@@ -4,7 +4,7 @@ import { LAB_UPLOAD_OUTCOMES, type LabUploadOutcome } from './collections.js'
 import { audit, busy, idOf, inTransaction, isWriteConflict, KitError, ONE, optionsOf, personOf, READ, requireStaff, scoped, siteOf, sysReq } from './internal.js'
 import { findKit, recordKitEvent } from './kits.js'
 import { labForRequest, type LabDoc } from './lab.js'
-import { baseName, extensionOf, hasExtension, isQcReport, parseQcCsv, parseWellName, PLATE_FILE_EXTENSIONS, qcRowFor, type PlateQc } from './plates.js'
+import { baseName, codeInName, extensionOf, hasExtension, isQcReport, parseQcCsv, parseWellName, PLATE_FILE_EXTENSIONS, qcRowFor, type PlateQc } from './plates.js'
 import { completeBatchIfDone, extensionsOf, fastaHeader, labKits, matchOne, maxPlateBytesOf, sha256Hex, traceExtensionsOf, type ResultMatch } from './results.js'
 import { RESULTABLE } from './status.js'
 import type { KitDoc, PlatesProvider, ResolvedOptions, ResultFile, SampleFile } from './types.js'
@@ -18,7 +18,9 @@ import type { KitDoc, PlatesProvider, ResolvedOptions, ResultFile, SampleFile } 
  * - A sample for a kit this lab was sent is checked and handed to `results.accept`, with the report's row for its well.
  * - A sample the report scores as no usable read, or that `accept` answers `noRead` for, is a failed sample: the kit
  *   becomes `failed` when it has no result yet, and its files are kept through `plates.keep`.
- * - A sample no kit matches is kept through `plates.keep` and held for kit staff, once per identical file.
+ * - A sample no kit matches, or one naming a kit this plate already has in another well, is kept through
+ *   `plates.keep` and held for kit staff, once per identical file. It leaves hold only when kit staff link it to a kit
+ *   or set it aside: sent again with other details, the change is noted on its row and it stays held.
  * - A sample whose file the checks refuse is recorded on the kit and on the lab's list, and nothing is stored.
  *
  * What a file means stays the site's. A lab sees kit codes, wells, its own names for its samples and what happened to
@@ -32,7 +34,10 @@ export type SampleInput = {
   sampleName?: string | null
   trace?: SampleFile | null
   seq?: SampleFile | null
-  /** The plate's QC report, as delivered. Its row for this well is found by the trace's name, the stem or the well. */
+  /**
+   * The plate's QC report, as delivered. Its row for this well is found by the trace's name or the stem, or by the
+   * well when that row's Sample Name carries this sample's kit code.
+   */
   qcCsv?: string | null
 }
 
@@ -40,8 +45,15 @@ export type SampleOutcome =
   | { result: 'received'; code: string; rerun: boolean; upload: string }
   | { result: 'already'; code: string | null }
   | { result: 'failed'; code: string; upload: string; message: string; stands: boolean }
-  | { result: 'held'; code: string | null; reason: NonNullable<ResultMatch['reason']>; upload: string; status?: string }
+  | { result: 'held'; code: string | null; reason: HeldReason; upload: string; status?: string; well?: string | null }
   | { result: 'refused'; code: string | null; reason: 'tooBig' | 'fileType' | 'refused'; message: string; upload?: string }
+
+/**
+ * Why a sample is held for kit staff: no kit matches it, the plate already has that kit in another well (`duplicate`),
+ * or it was held before and has been sent again with different details (`resent`). A held sample leaves hold only
+ * when kit staff link it to a kit or set it aside.
+ */
+export type HeldReason = NonNullable<ResultMatch['reason']> | 'duplicate' | 'resent'
 
 export type PlateFileOutcome =
   | { result: 'kept'; kind: 'report' | 'extra'; upload: string }
@@ -80,7 +92,9 @@ const qcWords = (qc: PlateQc | null) => {
 }
 
 const heldWords = (m: ResultMatch) =>
-  m.reason === 'notThisLab'
+  m.outcome !== 'unmatched'
+    ? `The Sample Name, the file name or the header names kit ${m.code}.`
+    : m.reason === 'notThisLab'
     ? `Kit code ${m.code} wasn’t sent to this lab.`
     : m.reason === 'notReady'
       ? `Kit ${m.code} isn’t waiting for a result (${m.status}).`
@@ -148,7 +162,7 @@ async function writeRow(req: PayloadRequest, o: ResolvedOptions, site: string | 
     well: row.well ?? null,
     sampleName: row.sampleName ?? null,
     names: row.names.map((n) => n.slice(0, 300)),
-    // A held sample that's matched later keeps its held copies on the row beside the new ones.
+    // An existing row's files stay on it beside any new ones.
     files: [...new Set([...(existing?.files ?? []).map((f) => idOf(f)!), ...row.files.map(String)])],
     kit: row.kit ?? null,
     labBatch: row.labBatch ?? null,
@@ -171,6 +185,27 @@ async function writeRow(req: PayloadRequest, o: ResolvedOptions, site: string | 
     if (duplicateKey(error) || isWriteConflict(error)) throw busy()
     throw error
   }
+}
+
+/** Notes a change on a held row. Its outcome, kit and files stay as they are. */
+async function updateRow(req: PayloadRequest, row: UploadDoc, data: { message: string }): Promise<void> {
+  try {
+    await req.payload.update({ collection: 'lab-uploads', id: row.id, data: data as never, overrideAccess: true, depth: 0, req: sysReq(req, audit('lab upload held again')) })
+  } catch (error) {
+    if (isWriteConflict(error)) throw busy()
+    throw error
+  }
+}
+
+/**
+ * The well of this plate that already has a sample taken for this kit from this lab, other than `well`, or undefined.
+ * Null means a sample with no well given.
+ */
+async function wellWithKit(req: PayloadRequest, o: ResolvedOptions, site: string | undefined, lab: string, plate: string, kit: KitDoc, well: string | null): Promise<string | null | undefined> {
+  const where = scoped(o, site, { and: [{ lab: { equals: lab } }, { plate: { equals: plate } }, { kit: { equals: kit.id } }, { outcome: { in: ['received', 'failed'] } }] })
+  const docs = (await req.payload.find({ collection: 'lab-uploads', where, limit: 50, ...READ, req })).docs as unknown as UploadDoc[]
+  const other = docs.find((d) => (d.well ?? null) !== well)
+  return other ? (other.well ?? null) : undefined
 }
 
 /** The site keeps files privately and answers their ids. Anything else, and nothing is recorded. */
@@ -212,9 +247,13 @@ export async function receiveSample(req: PayloadRequest, input: SampleInput): Pr
     const well = short(input.well, 10) ?? named?.well ?? null
     const plate = short(input.plate, 200)
     const sampleName = short(input.sampleName, 200) ?? named?.sampleName ?? null
-    const report = typeof input.qcCsv === 'string' && input.qcCsv.length <= max ? (plates.readReport ?? parseQcCsv)(input.qcCsv) : null
-    const qc = report instanceof Map ? qcRowFor(report, { trace: trace?.name, stem: named?.stem, well }, traceExtensionsOf(o)) : null
     const text = sequence ? new TextDecoder('utf-8').decode(sequence.data) : null
+    const header = text === null ? null : fastaHeader(text)
+    // The kit code this sample names itself, when every place that names one agrees: a report row found by its well
+    // alone counts only when its Sample Name carries the same code.
+    const ownCodes = new Set([codeInName(sampleName, () => null), codeInName(header, plates.wellName), codeInName(primary.name, plates.wellName)].filter((c): c is string => Boolean(c)))
+    const report = typeof input.qcCsv === 'string' && input.qcCsv.length <= max ? (plates.readReport ?? parseQcCsv)(input.qcCsv) : null
+    const qc = report instanceof Map ? qcRowFor(report, { trace: trace?.name, stem: named?.stem, well, code: ownCodes.size === 1 ? [...ownCodes][0] : null }, traceExtensionsOf(o)) : null
     const sha256 = sha256Hex(primary.data)
     const names = [trace?.name, sequence?.name].filter((n): n is string => Boolean(n))
     const files = [trace, sequence].filter((f): f is SampleFile => Boolean(f))
@@ -222,19 +261,31 @@ export async function receiveSample(req: PayloadRequest, input: SampleInput): Pr
     const base = { lab: String(lab.id), kind: 'well' as const, plate, well, sampleName, names, sha256, qc }
 
     const kits = await labKits(req, o, site, lab)
-    const match = matchOne(o, { name: primary.name, header: text === null ? null : fastaHeader(text), sha256, size: primary.data.byteLength, sampleName, qcSampleName: qc?.sampleName ?? null, qc }, kits, true)
+    const match = matchOne(o, { name: primary.name, header, sha256, size: primary.data.byteLength, sampleName, qcSampleName: qc?.sampleName ?? null, qc }, kits, true)
     const prior = await priorRow(req, keyOf(site, String(lab.id), 'well', sha256))
+    // One kit in two wells of one plate is a mix-up: the later well is held for kit staff.
+    const otherWell = match.outcome !== 'unmatched' && match.outcome !== 'already' && plate ? await wellWithKit(req, o, site, String(lab.id), plate, kits.byCode.get(match.code!)!, well) : undefined
+    const heldFor: HeldReason | null = match.outcome === 'unmatched' ? (match.reason ?? 'noCode') : otherWell !== undefined ? 'duplicate' : null
 
-    if (match.outcome === 'unmatched') {
-      const reason = match.reason ?? 'noCode'
+    if (prior?.outcome === 'held') {
+      // A held sample stays held until kit staff link it or set it aside. Sent again as it was, nothing changes.
+      // Sent with details that would match it differently, the change is noted on its row for kit staff.
+      const same = heldFor === prior.reason && (prior.sampleName ?? null) === sampleName && (prior.well ?? null) === well && (prior.plate ?? null) === plate
+      if (same) return { result: 'held' as const, code: match.code, reason: heldFor!, upload: String(prior.id), status: match.status, ...(heldFor === 'duplicate' ? { well: otherWell } : {}) }
+      const change = `Sent again${[plate ? `on plate ${plate}` : null, well ? `in well ${well}` : null, sampleName ? `with Sample Name ${sampleName}` : null].filter(Boolean).map((x) => ` ${x}`).join(',')}. ${heldFor === 'duplicate' ? `Kit ${match.code} is already in well ${otherWell ?? '(not named)'} of this plate.` : heldWords(match)} Waiting for kit staff.`
+      const message = (prior.message ?? '').includes(change) ? (prior.message ?? '') : `${prior.message ? `${prior.message} ` : ''}${change}`.slice(-500)
+      await updateRow(req, prior, { message })
+      return { result: 'held' as const, code: match.code, reason: 'resent' as const, upload: String(prior.id) }
+    }
+    if (heldFor) {
       // The same file again: held once, and a sample that already has its outcome isn't held on top of it.
-      if (prior?.outcome === 'held') return { result: 'held' as const, code: match.code, reason, upload: String(prior.id), status: match.status }
       if (prior) return { result: 'already' as const, code: match.code }
       const kept = await keep(plates, { kind: 'held', files, kit: null, lab: labRef, plate, req })
-      const upload = await writeRow(req, o, site, { ...base, files: kept, outcome: 'held', reason, message: heldWords(match) })
-      return { result: 'held' as const, code: match.code, reason, upload, status: match.status }
+      const message = heldFor === 'duplicate' ? `Kit ${match.code} is already in well ${otherWell ?? '(not named)'} of this plate.` : heldWords(match)
+      const upload = await writeRow(req, o, site, { ...base, files: kept, outcome: 'held', reason: heldFor, message })
+      return { result: 'held' as const, code: match.code, reason: heldFor, upload, status: match.status, ...(heldFor === 'duplicate' ? { well: otherWell } : {}) }
     }
-    if (match.outcome === 'already' || (prior && prior.outcome !== 'held')) return { result: 'already' as const, code: match.code }
+    if (match.outcome === 'already' || prior) return { result: 'already' as const, code: match.code }
 
     const kit = (await findKit(req, match.code!, site))!
     if (!RESULTABLE.includes(kit.status)) throw new KitError('notReady', `Kit ${kit.code} isn’t ready for results: it’s ${kit.status}.`, { code: kit.code, status: kit.status })
@@ -383,6 +434,7 @@ async function rows(req: PayloadRequest, o: ResolvedOptions, site: string | unde
  */
 export async function labUploads(req: PayloadRequest, input: { lab: string; limit?: number }): Promise<LabUploadRow[]> {
   const o = optionsOf(req.payload)
+  if (!o.results?.plates) throw noPlates()
   if (!personOf(o, req)) throw notLab()
   const site = await siteOf(o, req)
   const lab: LabDoc = await labForRequest(req, o, site, input?.lab ?? '')
@@ -392,6 +444,7 @@ export async function labUploads(req: PayloadRequest, input: { lab: string; limi
 /** For kit staff: this site's uploads with these outcomes, newest first. Default: held and failed samples and refusals. */
 export async function labUploadsForStaff(req: PayloadRequest, input: { outcomes?: LabUploadOutcome[]; limit?: number } = {}): Promise<StaffUploadRow[]> {
   const o = optionsOf(req.payload)
+  if (!o.results?.plates) throw noPlates()
   await requireStaff(o, req)
   const site = await siteOf(o, req)
   const outcomes = (Array.isArray(input?.outcomes) ? input.outcomes : ['held', 'failed', 'refused']).filter((x): x is LabUploadOutcome => (LAB_UPLOAD_OUTCOMES as readonly string[]).includes(x))

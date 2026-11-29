@@ -225,7 +225,7 @@ describe('seed stamp and context', () => {
   const SITE = { audit: { origin: 'script', system: 'seed-world' }, disableRevalidate: true }
   const counts = async () => {
     const out: Record<string, number> = {}
-    for (const c of [...KIT_COLLECTION_SLUGS, 'orders']) out[c] = (await payload.count({ collection: c as never, overrideAccess: true })).totalDocs
+    for (const c of [...KIT_COLLECTION_SLUGS, 'orders'].filter((s) => payload.collections[s as never])) out[c] = (await payload.count({ collection: c as never, overrideAccess: true })).totalDocs
     return out
   }
   const story = async (stamp: Record<string, unknown> | undefined, context?: Record<string, unknown>) => {
@@ -291,7 +291,7 @@ describe('seed stamp and context', () => {
       expect([doc[MARK], doc[BATCH]], `${m.collection} ${m.id}`).toEqual([true, 'batch-ctx'])
     }
     // Nothing of the plugin's collections made by the story is left unstamped.
-    for (const c of KIT_COLLECTION_SLUGS) {
+    for (const c of KIT_COLLECTION_SLUGS.filter((s) => payload.collections[s])) {
       const ids = tracked.filter((m) => m.collection === c).map((m) => m.id)
       const stamped = (await payload.count({ collection: c as never, where: { [BATCH]: { equals: 'batch-ctx' } }, overrideAccess: true })).totalDocs
       expect(stamped, c).toBe(ids.length)

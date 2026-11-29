@@ -160,8 +160,12 @@ export function parseQcCsv(text: string): Map<string, PlateQc> {
   return rows
 }
 
-/** The QC row for a well: by its trace's name, else by its stem with a trace extension, else by its well ID. */
-export function qcRowFor(rows: Map<string, PlateQc>, well: { trace?: string | null; stem?: string | null; well?: string | null }, traceExtensions: readonly string[] = TRACE_EXTENSIONS): PlateQc | null {
+/**
+ * The QC row for a well: by its trace's name, else by its stem with a trace extension, else by its well ID when that
+ * row's Sample Name carries the sample's kit code (`code`). A row found by well ID alone, for another sample or with no
+ * code to compare, isn't used.
+ */
+export function qcRowFor(rows: Map<string, PlateQc>, well: { trace?: string | null; stem?: string | null; well?: string | null; code?: string | null }, traceExtensions: readonly string[] = TRACE_EXTENSIONS): PlateQc | null {
   if (well.trace) {
     const r = rows.get(lower(baseName(well.trace)))
     if (r) return r
@@ -171,7 +175,7 @@ export function qcRowFor(rows: Map<string, PlateQc>, well: { trace?: string | nu
       const r = rows.get(lower(`${well.stem}${ext}`))
       if (r) return r
     }
-  if (well.well) for (const r of rows.values()) if (r.well === well.well.toUpperCase()) return r
+  if (well.well && well.code) for (const r of rows.values()) if (r.well === well.well.toUpperCase() && codeIn(r.sampleName) === well.code) return r
   return null
 }
 

@@ -14,6 +14,8 @@ import type { KitStatus } from './status.js'
 /** The plugin's collections. Same slugs as the first site that used it, so switching it needed no migration. */
 export const KIT_COLLECTION_SLUGS = ['kit-lots', 'kits', 'kit-events', 'box-types', 'hubs', 'labs', 'lab-batches', 'return-labels', 'kit-refunds', 'kit-notices', 'lab-uploads'] as const
 export type KitCollectionSlug = (typeof KIT_COLLECTION_SLUGS)[number]
+/** The plugin's collections on this config: `lab-uploads` only with `results.plates`. */
+export const kitSlugsOf = (o: { results?: { plates?: unknown } | null }): KitCollectionSlug[] => KIT_COLLECTION_SLUGS.filter((s) => s !== 'lab-uploads' || Boolean(o.results?.plates))
 
 /**
  * Who may do what. Each answers for the request's person, and only an answer of exactly `true`

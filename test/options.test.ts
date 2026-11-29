@@ -21,7 +21,7 @@ const start = (o: unknown, config = base()) => () => sampleKits(o as SampleKitsO
 describe('start-up checks', () => {
   it('accepts good options and keeps them for the actions', () => {
     const config = start(good())() as Config
-    expect(config.collections!.map((c) => c.slug)).toEqual(['users', 'orders', 'files', 'kit-lots', 'kits', 'kit-events', 'box-types', 'hubs', 'labs', 'lab-batches', 'return-labels', 'kit-refunds', 'kit-notices', 'lab-uploads'])
+    expect(config.collections!.map((c) => c.slug)).toEqual(['users', 'orders', 'files', 'kit-lots', 'kits', 'kit-events', 'box-types', 'hubs', 'labs', 'lab-batches', 'return-labels', 'kit-refunds', 'kit-notices'])
     expect((config.custom as { sampleKits: { collections: unknown } }).sampleKits.collections).toEqual({ users: 'users', orders: 'orders', products: 'products', files: 'files' })
   })
 

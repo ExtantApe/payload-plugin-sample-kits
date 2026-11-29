@@ -2,6 +2,26 @@
 
 Kept by this repo's maintainers: after each feature or fix, and at least every 14 days while it changes. Newest first.
 
+## 2026-11-29: held samples, one kit in two wells, QC rows by well, and plates off
+
+283 tests. Four new in `test/plates.test.ts`, one replaced, three changed.
+
+### Promises and the tests that prove them
+
+- **A held sample leaves hold only through kit staff.** The same bytes sent again with the kit code as Sample Name stay held on the same row, the site's reader isn't asked, the kit and its batch don't move, the change is noted once in the row's message, and a third send writes nothing: "keeps a held sample held when it's sent again…". A held sample sent again after its kit's batch ships stays held: "keeps a held sample held after its kit's batch ships" (replaces the test that took it).
+- **One kit in two wells of one plate is a mix-up.** A1 is received; B1 naming the same kit is held with reason `duplicate`, the lab is told which well has it, the reader isn't asked, and the kit has one `results-in`. B1 again writes nothing. A1 with new bytes and the kit on another plate are re-runs: "holds the second well of a plate that names a kit already in another well".
+- **Another sample's QC row never fails a kit.** A trace for the kit in well A1, with a report whose only row is another sample's A1 scoring no read, is received with no QC row; a row whose Sample Name is the kit's code is used by well and fails it: "never takes another sample's report row found by its well alone", plus the pure `qcRowFor` checks in "reads the QC report by its headers…".
+- **Plates off adds no `lab-uploads`.** No collection in the config or the database adapter, and `labUploads` and `labUploadsForStaff` answer `noPlates`: "refuses plate calls where plates aren't set up…". `ensureSampleKitsIndexes` skips a collection the config doesn't have, covered by the four `test/indexes.test.ts` tests, which start without plates. The collection list in `test/options.test.ts` is back to main's, and the privacy and seed tests that walk every plugin collection skip one the config doesn't have.
+
+### Mutation check
+
+Each fix was taken out one at a time with `test/plates.test.ts` run against it: letting a held row turn received on a re-send, the duplicate-well check, the code check on the well-only QC row, and adding `lab-uploads` without plates. Each failed the tests.
+
+### Gaps skipped
+
+- A staff link or set-aside of a held sample: the plugin has none yet.
+- Two samples for one kit at the same moment: both can reach `results.accept` before one is told `busy`. Documented for hosts in the README.
+
 ## 2026-11-29: plate deliveries, and the secret hash format
 
 280 tests. `test/plates.test.ts` (23 new), on two made-up sites with made-up plates, files and people.
@@ -19,7 +39,7 @@ Kept by this repo's maintainers: after each feature or fix, and at least every 1
 - **Plate files are kept once each,** and one lab's file never answers for another lab's identical file: "keeps the QC report and other listed files privately, once each".
 - **A lab never reads private data.** Its rows have a fixed set of keys, and their JSON holds no file id, kit id, keeper email or id, subject name or other lab: "shows a lab its own rows…". The other lab sees only its own row.
 - **`lab-uploads` access.** Nobody but the site's kit staff reads; the dedupe key is never read; nobody creates or updates by hand, staff and maintainer included; only a maintainer deletes: "keeps the rows closed through the Local API and REST".
-- **Plates off changes nothing.** The plate actions answer `noPlates`, a trace isn't a result file, and no QC score fails a preview: "refuses plate calls where plates aren't set up…". The 257 earlier tests pass; one expectation changed, the list of collections in `test/options.test.ts`.
+- **Plates off changes nothing.** The plate actions answer `noPlates`, a trace isn't a result file, and no QC score fails a preview: "refuses plate calls where plates aren't set up…". The 257 earlier tests pass.
 - **Start-up refusals:** no `keep`, plates with `verifyUpload`, a bad limit, bad endings, a reader that isn't a function: "refuses to start with plate options that can't work".
 - **The readers** (well names, plate folder, QC report by header, no-read rule with unknown never failing, sorting a delivery): the four "reading a plate delivery (pure)" tests.
 - **The secret hash format** is pinned to a fixed digest for a made-up pepper, code and secret, and a hash written that way with Payload's secret as the pepper activates a kit while a wrong secret is refused: "keeps its printed secrets working…".

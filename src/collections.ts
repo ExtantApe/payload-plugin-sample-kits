@@ -690,7 +690,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
       useAsTitle: 'title',
       defaultColumns: ['title', 'lab', 'kit', 'outcome', 'createdAt'],
       listSearchableFields: ['title', 'sampleName', 'plate'],
-      description: 'What each lab sent with a plate delivery and what happened to it. Written by the lab portal only. Held rows wait for kit staff.',
+      description: 'What each lab sent with a plate delivery and what happened to it. Written by the lab portal only. Held rows stay held until kit staff link them to a kit or set them aside; a re-send is noted in the message.',
     },
     // Rows are written by the upload actions alone. Deleting one doesn't delete its files, so that's the maintainer's.
     access: { read: staffRead(o), create: never, update: never, delete: onSite(o, maintainerAccess(o)) },
@@ -757,7 +757,8 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
     timestamps: true,
   }
 
-  return [KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices, LabUploads]
+  // `lab-uploads` comes only with plate deliveries.
+  return [KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices, ...(o.results?.plates ? [LabUploads] : [])]
 }
 
 /** Stored values keep the site's spelling (`cancelled`), so no data changes; labels use US spelling. */

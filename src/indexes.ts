@@ -47,7 +47,8 @@ function nativeOf(payload: Payload, slug: string): NativeCollection {
  * left alone. Call it from your index script when you start Payload with `ensureIndexes: 'manual'`.
  */
 export async function ensureSampleKitsIndexes(payload: Payload): Promise<void> {
-  for (const spec of SAMPLE_KITS_INDEXES) await nativeOf(payload, spec.collection).createIndex(spec.key, { name: spec.name, unique: true, partialFilterExpression: spec.partial })
+  // A collection this config doesn't have (`lab-uploads` without plates) needs no index.
+  for (const spec of SAMPLE_KITS_INDEXES) if (payload.collections[spec.collection as never]) await nativeOf(payload, spec.collection).createIndex(spec.key, { name: spec.name, unique: true, partialFilterExpression: spec.partial })
 }
 
 /** Why an index isn't right, or null. Read-only. */

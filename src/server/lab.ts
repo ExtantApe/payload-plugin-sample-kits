@@ -3,7 +3,7 @@ import type { PayloadRequest } from 'payload'
 import { confirmBatchReceived, labPortal, labsFor, type PortalBatch } from '../lab.js'
 import { PLATE_FILE_EXTENSIONS } from '../plates.js'
 import { matchResults, maxBase64Of, maxPlateBytesOf, receiveResult, RESULT_EXTENSIONS, tooBigForBase64, traceExtensionsOf, uploadLimitOf, type ResultItem, type ResultMatch } from '../results.js'
-import { keepPlateFile, labUploads, receiveSample, type LabUploadRow } from '../samples.js'
+import { keepPlateFile, labUploads, receiveSample, type HeldReason, type LabUploadRow } from '../samples.js'
 import { KitError } from '../internal.js'
 import { KIT_STATUS_LABELS, type KitStatus } from '../status.js'
 import { say, serve, text, type ServerResult } from './result.js'
@@ -139,7 +139,9 @@ function bytesOf(file: SentFile, cap: number): { name: string; data: Uint8Array 
 }
 const overCap = (cap: number) => `This file is over ${cap >= 1024 * 1024 ? `${Math.floor((cap / (1024 * 1024)) * 10) / 10} MB` : `${Math.max(1, Math.floor(cap / 1024))} KB`}, so it wasn’t saved.`
 
-const HELD_WORDS: Record<NonNullable<ResultMatch['reason']>, string> = {
+const HELD_WORDS: Record<HeldReason, string> = {
+  duplicate: 'This plate already has that kit in well {well}. The sample is held for us to look at.',
+  resent: 'This sample is already held for us to look at. We’ve noted what changed.',
   noCode: 'No kit code in the Sample Name, the file name or the first line. It’s held for us to look at.',
   notThisLab: 'That kit wasn’t sent to this lab. The sample is held for us to look at.',
   conflict: 'The names in these files point to different kits. The sample is held for us to look at.',
@@ -171,7 +173,7 @@ export function submitSample(
     if (r.result === 'received') return { result: 'received', code: r.code, rerun: r.rerun, upload: r.upload, message: r.rerun ? say(o, 'lab.rerunIn', 'Kit {code}: re-run received.', { code: r.code }) : say(o, 'lab.resultIn', 'Kit {code}: result received.', { code: r.code }) }
     if (r.result === 'already') return { result: 'already', code: r.code, rerun: false, upload: null, message: say(o, 'lab.outcome.already', 'Already received. It won’t be sent again.') }
     if (r.result === 'failed') return { result: 'failed', code: r.code, rerun: false, upload: r.upload, message: say(o, 'lab.sampleFailed', 'Kit {code}: recorded as a failed sample. {reason}', { code: r.code, reason: r.message }) }
-    if (r.result === 'held') return { result: 'held', code: r.code, rerun: false, upload: r.upload, message: say(o, `lab.held.${r.reason}`, HELD_WORDS[r.reason], { status: r.status ? (KIT_STATUS_LABELS[r.status as KitStatus] ?? r.status).toLowerCase() : '' }) }
+    if (r.result === 'held') return { result: 'held', code: r.code, rerun: false, upload: r.upload, message: say(o, `lab.held.${r.reason}`, HELD_WORDS[r.reason], { status: r.status ? (KIT_STATUS_LABELS[r.status as KitStatus] ?? r.status).toLowerCase() : '', well: r.well ?? '(not named)' }) }
     if (r.reason === 'tooBig') return { result: 'refused', code: null, rerun: false, upload: null, message: say(o, 'lab.fileTooBig', overCap(cap)) }
     if (r.reason === 'fileType') return { result: 'refused', code: null, rerun: false, upload: null, message: say(o, 'lab.sampleType', r.message) }
     return { result: 'refused', code: r.code, rerun: false, upload: r.upload ?? null, message: say(o, 'lab.refused', 'Kit {code}: not taken. {reason}', { code: r.code ?? '', reason: r.message }) }

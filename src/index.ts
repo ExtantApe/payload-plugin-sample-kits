@@ -84,7 +84,7 @@ export {
   type ProgressStep,
 } from './status.js'
 export { LAB_BATCH_STATUSES, LAB_UPLOAD_OUTCOME_LABELS, LAB_UPLOAD_OUTCOMES, type LabUploadOutcome } from './collections.js'
-export { keepPlateFile, labUploads, labUploadsForStaff, NO_RESULT_YET, receiveSample, type LabUploadRow, type PlateFileOutcome, type SampleInput, type SampleOutcome, type StaffUploadRow } from './samples.js'
+export { keepPlateFile, labUploads, labUploadsForStaff, NO_RESULT_YET, receiveSample, type HeldReason, type LabUploadRow, type PlateFileOutcome, type SampleInput, type SampleOutcome, type StaffUploadRow } from './samples.js'
 export { baseName, codeIn, codeInName, extensionOf, hasExtension, isQcReport, isTrace, MAX_PLATE_FILE_BYTES, NO_READ, parseQcCsv, parseWellName, PLATE_FILE_EXTENSIONS, plateOf, qcRowFor, qcSaysNoRead, SEQUENCE_EXTENSIONS, sortDelivery, TRACE_EXTENSIONS, type Delivery, type DeliveryEntry, type PlateFile, type PlateQc, type WellGroup, type WellName } from './plates.js'
 export { US_STATES } from './usStates.js'
 export { KIT_COLLECTION_SLUGS, LABEL_MEMBERS } from './types.js'

@@ -9,7 +9,7 @@ import { scanRegistration } from './scan.js'
 import { checkSiteInfo } from './site.js'
 import { shippingHandler } from './tracking.js'
 import { isWhere, topLevelFields } from './internal.js'
-import { KIT_COLLECTION_SLUGS, type KitCollectionSlug, LABEL_MEMBERS, type ResolvedOptions, type SampleKitsOptions } from './types.js'
+import { KIT_COLLECTION_SLUGS, kitSlugsOf, type KitCollectionSlug, LABEL_MEMBERS, type ResolvedOptions, type SampleKitsOptions } from './types.js'
 
 /**
  * Sample Kits for Payload. Adds the ten kit collections, with the site's own fields and changes
@@ -153,7 +153,7 @@ export function checkOptions(options: SampleKitsOptions, config: Config): Resolv
 
   const collections = { users: 'users', orders: 'orders', products: 'products', files: 'files', ...(options.collections ?? {}) }
   const existing = new Map((config.collections ?? []).map((c) => [c.slug, c]))
-  for (const slug of KIT_COLLECTION_SLUGS) if (existing.has(slug)) fail(`the config already has a "${slug}" collection. Remove it: the plugin adds it, with the same fields.`)
+  for (const slug of kitSlugsOf(options)) if (existing.has(slug)) fail(`the config already has a "${slug}" collection. Remove it: the plugin adds it, with the same fields.`)
   const users = existing.get(collections.users)
   if (!users) fail(`there’s no "${collections.users}" collection for people. Name it with \`collections.users\`.`)
   if (!users!.auth) fail(`"${collections.users}" isn’t a collection people sign in with.`)
