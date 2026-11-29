@@ -5,6 +5,7 @@ import type { PayloadRequest } from 'payload'
 import { audit, busy, idOf, inTransaction, isStaff, isWriteConflict, KitError, optionsOf, personOf, READ, scoped, siteOf, sysReq } from './internal.js'
 import { findKit, recordKitEvent } from './kits.js'
 import { labForRequest, type BatchDoc, type LabDoc } from './lab.js'
+import { codeInName, hasExtension, MAX_PLATE_FILE_BYTES, qcSaysNoRead, TRACE_EXTENSIONS, type PlateQc } from './plates.js'
 import { RESULTABLE } from './status.js'
 import type { KitDoc, ResolvedOptions, ResultFile, ResultView, VerifiedUpload } from './types.js'
 
@@ -29,15 +30,17 @@ export const MAX_BASE64_BYTES = 3_000_000
 /** Where a result event keeps the uploaded file's id: one use per id, held by a unique index (`RESULT_UPLOAD_INDEX`). */
 export const UPLOAD_ID_PATH = 'details.uploadFileId'
 
-const codeIn = (s: string | null | undefined) => /(?<!\d)(\d{8,20})(?!\d)/.exec(s ?? '')?.[1] ?? null
 const baseName = (name: string) => String(name ?? '').split(/[\\/]/).pop() ?? ''
-const extensionsOf = (o: ResolvedOptions) => (o.results?.extensions?.length ? o.results.extensions : RESULT_EXTENSIONS).map((e) => e.toLowerCase())
+export const extensionsOf = (o: ResolvedOptions) => (o.results?.extensions?.length ? o.results.extensions : RESULT_EXTENSIONS).map((e) => e.toLowerCase())
 const maxBytesOf = (o: ResolvedOptions) => (Number.isInteger(o.results?.maxBytes) && o.results!.maxBytes! > 0 ? o.results!.maxBytes! : MAX_RESULT_BYTES)
 export const maxBase64Of = (o: ResolvedOptions) => (Number.isInteger(o.results?.maxBase64Bytes) && o.results!.maxBase64Bytes! > 0 ? o.results!.maxBase64Bytes! : MAX_BASE64_BYTES)
 /** The largest file a lab can send here: the result limit, and for base64 the request's limit too. */
 export const uploadLimitOf = (o: ResolvedOptions) => (o.results?.verifyUpload ? maxBytesOf(o) : Math.min(maxBytesOf(o), maxBase64Of(o)))
 const typesOf = (o: ResolvedOptions) => (o.results?.types?.length ? o.results.types : RESULT_TYPES).map((t) => t.toLowerCase())
 export const hasResultExtension = (name: string, extensions: readonly string[] = RESULT_EXTENSIONS) => extensions.some((e) => baseName(name).toLowerCase().endsWith(e.toLowerCase()))
+/** With plate deliveries: the trace endings taken, and the largest single file. */
+export const traceExtensionsOf = (o: ResolvedOptions) => (o.results?.plates?.traceExtensions?.length ? o.results.plates.traceExtensions : TRACE_EXTENSIONS).map((e) => e.toLowerCase())
+export const maxPlateBytesOf = (o: ResolvedOptions) => o.results?.plates?.maxBytes ?? MAX_PLATE_FILE_BYTES
 export const sha256Hex = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex')
 
 /** The first line of a file, if it's a FASTA header. */
@@ -67,10 +70,10 @@ export function fastaProblem(text: string): string | null {
 
 // ---------------------------------------------------------------- matching
 
-type LabKits = { byCode: Map<string, KitDoc>; received: Map<string, Set<string>> }
+export type LabKits = { byCode: Map<string, KitDoc>; received: Map<string, Set<string>> }
 
 /** Kits in batches that went to this lab, by code, with the SHA-256 of results already taken. */
-async function labKits(req: PayloadRequest, o: ResolvedOptions, site: string | undefined, lab: LabDoc): Promise<LabKits> {
+export async function labKits(req: PayloadRequest, o: ResolvedOptions, site: string | undefined, lab: LabDoc): Promise<LabKits> {
   const batches = (await req.payload.find({ collection: 'lab-batches', where: scoped(o, site, { and: [{ lab: { equals: lab.id } }, { status: { in: ['shipped', 'received', 'complete'] } }] }), ...READ, req })).docs as unknown as BatchDoc[]
   const kits = batches.length ? ((await req.payload.find({ collection: 'kits', where: scoped(o, site, { labBatch: { in: batches.map((b) => b.id) } }), ...READ, req })).docs as unknown as KitDoc[]) : []
   const events = kits.length ? (await req.payload.find({ collection: 'kit-events', where: { and: [{ kit: { in: kits.map((k) => k.id) } }, { type: { equals: 'results-in' } }] }, ...READ, req })).docs : []
@@ -83,30 +86,46 @@ async function labKits(req: PayloadRequest, o: ResolvedOptions, site: string | u
   return { byCode: new Map(kits.map((k) => [k.code, k])), received }
 }
 
-export type ResultItem = { name: string; header?: string | null; sha256?: string | null; size?: number | null }
+export type ResultItem = {
+  name: string
+  header?: string | null
+  sha256?: string | null
+  size?: number | null
+  /** With plate deliveries: the lab's Sample Name for the well, the QC report's Sample Name for it, and its scores. */
+  sampleName?: string | null
+  qcSampleName?: string | null
+  qc?: PlateQc | { crl?: number | null; traceScore?: number | null } | null
+}
 export type ResultMatch = {
   name: string
   code: string | null
-  outcome: 'ready' | 'rerun' | 'already' | 'unmatched'
+  /** `failed`, with plate deliveries only: the QC report says the well has no usable read, so the kit becomes a failed sample. */
+  outcome: 'ready' | 'rerun' | 'already' | 'failed' | 'unmatched'
   /** Why a file can't be matched: no code in it, a code not sent to this lab, two codes, a kit not ready, too big, not a result file. */
   reason?: 'noCode' | 'notThisLab' | 'conflict' | 'notReady' | 'tooBig' | 'fileType'
   status?: string
 }
 
-function matchOne(o: ResolvedOptions, item: ResultItem, kits: LabKits): ResultMatch {
+/**
+ * Which kit a file is for. Every place a code can be is read: the Sample Name, the header, the file name and the QC
+ * report's Sample Name. Codes this lab was sent count, and two different ones refuse the match. `plate` is a sample
+ * from a plate delivery: a trace is a result file too, the plate's size limit applies, and the QC report can fail it.
+ */
+export function matchOne(o: ResolvedOptions, item: ResultItem, kits: LabKits, plate = false): ResultMatch {
   const name = baseName(item.name).slice(0, 300)
-  if (!hasResultExtension(name, extensionsOf(o))) return { name, code: null, outcome: 'unmatched', reason: 'fileType' }
-  if ((Number(item.size) || 0) > maxBytesOf(o)) return { name, code: null, outcome: 'unmatched', reason: 'tooBig' }
-  const fromHeader = codeIn(item.header)
-  const fromName = codeIn(name)
-  const known = [fromHeader, fromName].filter((c): c is string => Boolean(c && kits.byCode.has(c)))
+  const wellName = o.results?.plates?.wellName
+  if (!hasResultExtension(name, extensionsOf(o)) && !(plate && hasExtension(name, traceExtensionsOf(o)))) return { name, code: null, outcome: 'unmatched', reason: 'fileType' }
+  if ((Number(item.size) || 0) > (plate ? maxPlateBytesOf(o) : maxBytesOf(o))) return { name, code: null, outcome: 'unmatched', reason: 'tooBig' }
+  const found = [plate ? codeInName(item.sampleName, () => null) : null, codeInName(item.header, wellName), codeInName(name, wellName), plate ? codeInName(item.qcSampleName, () => null) : null].filter((c): c is string => Boolean(c))
+  const known = found.filter((c) => kits.byCode.has(c))
   if (new Set(known).size > 1) return { name, code: null, outcome: 'unmatched', reason: 'conflict' }
   const code = known[0] ?? null
-  if (!code) return { name, code: fromHeader ?? fromName, outcome: 'unmatched', reason: fromHeader || fromName ? 'notThisLab' : 'noCode' }
+  if (!code) return { name, code: found[0] ?? null, outcome: 'unmatched', reason: found.length ? 'notThisLab' : 'noCode' }
   const kit = kits.byCode.get(code)!
   if (!RESULTABLE.includes(kit.status)) return { name, code, outcome: 'unmatched', reason: 'notReady', status: kit.status }
   const shas = kits.received.get(String(kit.id))
   if (item.sha256 && shas?.has(item.sha256)) return { name, code, outcome: 'already' }
+  if (plate && item.qc && (o.results?.plates?.noRead ?? qcSaysNoRead)(item.qc as PlateQc) === true) return { name, code, outcome: 'failed' }
   return { name, code, outcome: shas?.size ? 'rerun' : 'ready' }
 }
 
@@ -121,8 +140,15 @@ export async function matchResults(req: PayloadRequest, input: { lab: string; it
   const seen = new Set<string>()
   return (Array.isArray(input.items) ? input.items : []).slice(0, 1000).map((raw) => {
     // With uploads by file id the server never sees the contents, so files are matched by name alone, here too.
-    const item = { name: String(raw?.name ?? ''), header: raw?.header && !o.results?.verifyUpload ? String(raw.header).slice(0, 300) : null, sha256: /^[a-f0-9]{64}$/.test(String(raw?.sha256)) ? String(raw.sha256) : null, size: Number(raw?.size) || 0 }
-    const m = matchOne(o, item, kits)
+    const item: ResultItem = { name: String(raw?.name ?? ''), header: raw?.header && !o.results?.verifyUpload ? String(raw.header).slice(0, 300) : null, sha256: /^[a-f0-9]{64}$/.test(String(raw?.sha256)) ? String(raw.sha256) : null, size: Number(raw?.size) || 0 }
+    const plates = Boolean(o.results?.plates)
+    if (plates) {
+      item.sampleName = raw?.sampleName ? String(raw.sampleName).slice(0, 200) : null
+      item.qcSampleName = raw?.qcSampleName ? String(raw.qcSampleName).slice(0, 200) : null
+      const score = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+      item.qc = raw?.qc && typeof raw.qc === 'object' ? { crl: score(raw.qc.crl), traceScore: score(raw.qc.traceScore) } : null
+    }
+    const m = matchOne(o, item, kits, plates)
     if (m.outcome === 'ready' || m.outcome === 'rerun') {
       if (seen.has(m.code!)) m.outcome = 'rerun'
       seen.add(m.code!)
@@ -254,11 +280,11 @@ export const tooBigForBase64 = (o: ResolvedOptions) => {
   return new KitError('uploadTooBig', `The file is too big to send here (the limit is ${limit}). Results are one sample per file; if yours is one sample, contact us.`, { limit })
 }
 
-/** A batch is complete once every kit in it has a result. */
-async function completeBatchIfDone(req: PayloadRequest, o: ResolvedOptions, site: string | undefined, batchId: string | null) {
+/** A batch is complete once every kit in it has an outcome: a result, or a failed sample. */
+export async function completeBatchIfDone(req: PayloadRequest, o: ResolvedOptions, site: string | undefined, batchId: string | null) {
   if (!batchId) return
   const kits = (await req.payload.find({ collection: 'kits', where: scoped(o, site, { labBatch: { equals: batchId } }), ...READ, req })).docs as unknown as KitDoc[]
-  if (kits.length && kits.every((k) => ['results-in', 'analysis', 'released'].includes(k.status)))
+  if (kits.length && kits.every((k) => ['results-in', 'analysis', 'released', 'failed'].includes(k.status)))
     await req.payload.update({ collection: 'lab-batches', id: batchId, data: { status: 'complete' } as never, overrideAccess: true, depth: 0, req: sysReq(req, audit('lab batch complete')) })
 }
 

@@ -5,8 +5,8 @@ import type { ResolvedOptions } from './types.js'
 
 /**
  * The indexes money and uploads depend on. Each is a unique partial index that lets only one claim exist at a time, so
- * two requests can never both pay: one label purchase per order box (or kit), one refund per order, and one result
- * per uploaded file id. Payload's `indexes`
+ * two requests can never both pay: one label purchase per order box (or kit), one refund per order, one result
+ * per uploaded file id, and one row per identical file in a lab's plate delivery. Payload's `indexes`
  * can't say "partial", so they're made through the database adapter (MongoDB only, for now).
  *
  * `ensureIndexes: 'startup'` (the default) makes them when Payload starts. `'manual'` leaves that to the site's own
@@ -17,6 +17,8 @@ export const SLOT_INDEX = 'sampleKits_slotKey_claim'
 export const REFUND_CLAIM_INDEX = 'sampleKits_refund_claim'
 /** One result per uploaded file id (`results.verifyUpload`), whichever kit it's for. */
 export const RESULT_UPLOAD_INDEX = 'sampleKits_result_upload'
+/** One row per identical file from one lab (`lab-uploads`), so a plate sent twice is held and kept once. */
+export const LAB_UPLOAD_INDEX = 'sampleKits_lab_upload'
 /** One shipment notice per parcel, notice and person (`kit-notices`), so a repeated carrier update sends nothing new. */
 export const NOTICE_INDEX = 'sampleKits_notice_key'
 
@@ -26,6 +28,7 @@ export const SAMPLE_KITS_INDEXES: readonly IndexSpec[] = [
   { collection: 'return-labels', name: SLOT_INDEX, key: { slotKey: 1 }, partial: { slotKey: { $type: 'string' } }, neededBy: hasShipping, why: 'one label purchase per order box' },
   { collection: 'kit-refunds', name: REFUND_CLAIM_INDEX, key: { claimKey: 1 }, partial: { claimKey: { $type: 'string' } }, neededBy: (o) => Boolean(o.payments?.refund), why: 'one refund at a time per order' },
   { collection: 'kit-events', name: RESULT_UPLOAD_INDEX, key: { 'details.uploadFileId': 1 }, partial: { 'details.uploadFileId': { $type: 'string' } }, neededBy: (o) => Boolean(o.results?.verifyUpload), why: 'one result per uploaded file' },
+  { collection: 'lab-uploads', name: LAB_UPLOAD_INDEX, key: { uploadKey: 1 }, partial: { uploadKey: { $type: 'string' } }, neededBy: (o) => Boolean(o.results?.plates), why: 'one row per identical lab file' },
   { collection: 'kit-notices', name: NOTICE_INDEX, key: { noticeKey: 1 }, partial: { noticeKey: { $type: 'string' } }, neededBy: (o) => Boolean(o.notify), why: 'one shipment notice per parcel and person' },
 ]
 
@@ -44,7 +47,8 @@ function nativeOf(payload: Payload, slug: string): NativeCollection {
  * left alone. Call it from your index script when you start Payload with `ensureIndexes: 'manual'`.
  */
 export async function ensureSampleKitsIndexes(payload: Payload): Promise<void> {
-  for (const spec of SAMPLE_KITS_INDEXES) await nativeOf(payload, spec.collection).createIndex(spec.key, { name: spec.name, unique: true, partialFilterExpression: spec.partial })
+  // A collection this config doesn't have (`lab-uploads` without plates) needs no index.
+  for (const spec of SAMPLE_KITS_INDEXES) if (payload.collections[spec.collection as never]) await nativeOf(payload, spec.collection).createIndex(spec.key, { name: spec.name, unique: true, partialFilterExpression: spec.partial })
 }
 
 /** Why an index isn't right, or null. Read-only. */

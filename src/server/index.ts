@@ -37,7 +37,7 @@ export {
   type ReturnsData,
   type ScanAnswer,
 } from './staff.js'
-export { labPage, previewResultFiles, submitBatchReceived, submitResultFile, type LabPageData, type PreviewRow, type UploadAnswer } from './lab.js'
+export { labPage, previewResultFiles, submitBatchReceived, submitPlateFile, submitResultFile, submitSample, type LabPageData, type PlateFileAnswer, type PreviewRow, type SampleAnswer, type UploadAnswer } from './lab.js'
 export {
   activatePage,
   getReturnLabel,

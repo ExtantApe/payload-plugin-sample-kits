@@ -162,7 +162,7 @@ describe('the same through REST', () => {
 
 describe('the other collections', () => {
   it('give people who aren’t kit staff nothing to read in any plugin collection but kits', async () => {
-    for (const slug of KIT_COLLECTION_SLUGS.filter((s) => s !== 'kits'))
+    for (const slug of KIT_COLLECTION_SLUGS.filter((s) => s !== 'kits' && payload.collections[s]))
       for (const who of [giftBuyer, keeper, stranger]) await expect(payload.find({ collection: slug, depth: 1, ...api(who) }), `${slug}`).rejects.toThrow(/not allowed/)
     expect((await payload.find({ collection: 'kit-events', ...api(staff) })).docs.length).toBe(1)
   })

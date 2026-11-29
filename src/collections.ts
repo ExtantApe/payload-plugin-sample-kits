@@ -10,7 +10,7 @@ import type { AddressProblem, ResolvedOptions } from './types.js'
 import { US_STATES } from './usStates.js'
 
 /**
- * The plugin's ten collections, with the same slugs and field names as the first site that used it.
+ * The plugin's eleven collections, with the same slugs and field names as the first site that used it.
  * Kit status changes only through kit events, so the custody trail is complete; the admin edits
  * descriptive fields. Site-only fields (subjects, ID numbers, admin components) come in by option.
  */
@@ -682,8 +682,100 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
     timestamps: true,
   }
 
-  return [KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices]
+  const LabUploads: CollectionConfig = {
+    slug: 'lab-uploads',
+    labels: { singular: 'Lab upload', plural: 'Lab uploads' },
+    admin: {
+      group: GROUP,
+      useAsTitle: 'title',
+      defaultColumns: ['title', 'lab', 'kit', 'outcome', 'createdAt'],
+      listSearchableFields: ['title', 'sampleName', 'plate'],
+      description: 'What each lab sent with a plate delivery and what happened to it. Written by the lab portal only. Held rows stay held until kit staff link them to a kit or set them aside; a re-send is noted in the message.',
+    },
+    // Rows are written by the upload actions alone. Deleting one doesn't delete its files, so that's the maintainer's.
+    access: { read: staffRead(o), create: never, update: never, delete: onSite(o, maintainerAccess(o)) },
+    hooks: { beforeChange: [stamp] },
+    fields: [
+      { name: 'title', type: 'text', admin: { readOnly: true } },
+      { type: 'row', fields: [
+        { name: 'lab', type: 'relationship', relationTo: 'labs', required: true, index: true },
+        { name: 'kind', type: 'select', required: true, defaultValue: 'well', options: [{ label: 'Sample', value: 'well' }, { label: 'QC report', value: 'report' }, { label: 'Other plate file', value: 'extra' }] },
+        {
+          name: 'outcome',
+          type: 'select',
+          required: true,
+          index: true,
+          options: LAB_UPLOAD_OUTCOMES.map((value) => ({ value, label: LAB_UPLOAD_OUTCOME_LABELS[value] })),
+        },
+      ] },
+      { type: 'row', fields: [
+        { name: 'plate', type: 'text' },
+        { name: 'well', type: 'text' },
+        { name: 'sampleName', type: 'text', admin: { description: 'The lab’s own name for the sample.' } },
+      ] },
+      { name: 'names', type: 'text', hasMany: true, admin: { description: 'The file names as the lab sent them.' } },
+      { name: 'files', type: 'relationship', relationTo: files, hasMany: true, admin: { description: 'Where the site kept the files.' } },
+      { type: 'row', fields: [
+        { name: 'kit', type: 'relationship', relationTo: 'kits', index: true },
+        { name: 'labBatch', type: 'relationship', relationTo: 'lab-batches' },
+      ] },
+      { name: 'reason', type: 'text' },
+      { name: 'message', type: 'textarea' },
+      { name: 'sha256', type: 'text', index: true },
+      // One row per identical file from one lab on one site, held by a unique index where set (`sampleKits_lab_upload`).
+      { name: 'uploadKey', type: 'text', access: { read: never, create: never, update: never }, admin: { hidden: true } },
+      {
+        name: 'qc',
+        label: 'QC report',
+        type: 'group',
+        admin: { description: 'What the plate’s QC report said about this well.' },
+        fields: [
+          { name: 'flag', type: 'text' },
+          { type: 'row', fields: [
+            { name: 'traceScore', type: 'number' },
+            { name: 'crl', type: 'number' },
+            { name: 'medianPup', type: 'number' },
+            { name: 'signalStrength', type: 'number' },
+            { name: 'cap', type: 'number' },
+          ] },
+          { name: 'issues', type: 'text', hasMany: true },
+        ],
+      },
+      { name: 'uploadedBy', type: 'relationship', relationTo: users },
+      {
+        name: 'review',
+        type: 'group',
+        admin: { description: 'Who dealt with a held sample, and when.' },
+        fields: [
+          { name: 'by', type: 'relationship', relationTo: users },
+          { name: 'at', type: 'date' },
+          { name: 'note', type: 'text' },
+        ],
+      },
+    ],
+    indexes: [{ fields: site ? [site, 'lab', 'createdAt'] : ['lab', 'createdAt'] }],
+    timestamps: true,
+  }
+
+  // `lab-uploads` comes only with plate deliveries.
+  return [KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices, ...(o.results?.plates ? [LabUploads] : [])]
 }
 
 /** Stored values keep the site's spelling (`cancelled`), so no data changes; labels use US spelling. */
 export const LAB_BATCH_STATUSES = ['assembling', 'shipped', 'received', 'complete', 'cancelled'] as const
+
+/**
+ * What happened to something a lab sent. `linked` and `rejected` are for a site's own review of held samples: the
+ * plugin reads them and doesn't write them yet.
+ */
+export const LAB_UPLOAD_OUTCOMES = ['received', 'failed', 'held', 'refused', 'linked', 'rejected', 'kept'] as const
+export type LabUploadOutcome = (typeof LAB_UPLOAD_OUTCOMES)[number]
+export const LAB_UPLOAD_OUTCOME_LABELS: Record<LabUploadOutcome, string> = {
+  received: 'Received',
+  failed: 'Failed sample',
+  held: 'Held for review',
+  refused: 'Refused',
+  linked: 'Linked to a kit by staff',
+  rejected: 'Set aside by staff',
+  kept: 'Kept with the plate',
+}

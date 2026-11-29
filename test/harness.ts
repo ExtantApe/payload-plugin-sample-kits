@@ -69,7 +69,7 @@ export async function startPayload(change: (o: SampleKitsOptions) => SampleKitsO
   } as never)
   // Build indexes first, so no index build aborts a transaction.
   const db = payload.db as unknown as { collections: Record<string, { ensureIndexes: () => Promise<void> }> }
-  await Promise.all([...KIT_COLLECTION_SLUGS, 'orders'].map((c) => db.collections[c]!.ensureIndexes()))
+  await Promise.all([...KIT_COLLECTION_SLUGS, 'orders'].filter((c) => db.collections[c]).map((c) => db.collections[c]!.ensureIndexes()))
   return { payload, subjects, key }
 }
 

@@ -38,7 +38,7 @@ export { BOX_LADDER, candidates, KIT_BOX, KIT_WEIGHT_OZ, planBoxes, planShipment
 export { cleanShippingTiers, cleanTiers, MAX_KITS_PER_ORDER, nextTier, shippingFor, storeDay, unitPrice, type ShippingTier, type Tier } from './pricing.js'
 export { KIT_FULFILLMENT_STATUSES, type KitFulfillmentStatus } from './orderFields.js'
 export { AFTER_COMMIT_KEY, runAfterCommit } from './internal.js'
-export { ensureSampleKitsIndexes, NOTICE_INDEX, REFUND_CLAIM_INDEX, RESULT_UPLOAD_INDEX, SAMPLE_KITS_INDEXES, SLOT_INDEX } from './indexes.js'
+export { ensureSampleKitsIndexes, LAB_UPLOAD_INDEX, NOTICE_INDEX, REFUND_CLAIM_INDEX, RESULT_UPLOAD_INDEX, SAMPLE_KITS_INDEXES, SLOT_INDEX } from './indexes.js'
 export { refundableOf, refundRefusal, settleRefund, type RefundKind, type RefundOutcome, type RefundRow } from './refunds.js'
 export {
   batchKit,
@@ -83,7 +83,9 @@ export {
   type OrderSummary,
   type ProgressStep,
 } from './status.js'
-export { LAB_BATCH_STATUSES } from './collections.js'
+export { LAB_BATCH_STATUSES, LAB_UPLOAD_OUTCOME_LABELS, LAB_UPLOAD_OUTCOMES, type LabUploadOutcome } from './collections.js'
+export { keepPlateFile, labUploads, labUploadsForStaff, NO_RESULT_YET, receiveSample, type HeldReason, type LabUploadRow, type PlateFileOutcome, type SampleInput, type SampleOutcome, type StaffUploadRow } from './samples.js'
+export { baseName, codeIn, codeInName, extensionOf, hasExtension, isQcReport, isTrace, MAX_PLATE_FILE_BYTES, NO_READ, parseQcCsv, parseWellName, PLATE_FILE_EXTENSIONS, plateOf, qcRowFor, qcSaysNoRead, SEQUENCE_EXTENSIONS, sortDelivery, TRACE_EXTENSIONS, type Delivery, type DeliveryEntry, type PlateFile, type PlateQc, type WellGroup, type WellName } from './plates.js'
 export { US_STATES } from './usStates.js'
 export { KIT_COLLECTION_SLUGS, LABEL_MEMBERS } from './types.js'
 export type {
@@ -92,8 +94,10 @@ export type {
   DropOffChoice,
   HelpRequest,
   PreorderVote,
+  PlatesProvider,
   ResultAnswer,
   ResultFile,
+  SampleFile,
   ReturnAtEvent,
   EventsAdapter,
   KitCollectionSlug,

@@ -9,7 +9,7 @@ import { batchKit, checkInKit, confirmBatchReceived, createBatch, shipBatch } fr
 import { ORDER_FIELD_NAMES } from './orderFields.js'
 import { makeSlip, markShipped, packKit } from './packing.js'
 import { recallLot } from './recall.js'
-import { KIT_COLLECTION_SLUGS, type KitDoc, type ResolvedOptions } from './types.js'
+import { kitSlugsOf, type KitDoc, type ResolvedOptions } from './types.js'
 
 /**
  * Made-up kit data for a site's demo or sandbox (the seed plugin), told through the plugin's own actions, so every status,
@@ -106,7 +106,7 @@ function pluginFieldNames(o: ResolvedOptions): Set<string> {
 }
 
 /** The collections a seed writes and a removal deletes from: the plugin's and the site's orders. */
-const seedCollections = (o: ResolvedOptions): string[] => [...KIT_COLLECTION_SLUGS, o.collections.orders]
+const seedCollections = (o: ResolvedOptions): string[] => [...kitSlugsOf(o), o.collections.orders]
 
 /**
  * A seed's stamp, checked before anything is written: field names the plugin doesn't own, that every collection the

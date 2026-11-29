@@ -9,7 +9,7 @@ import { scanRegistration } from './scan.js'
 import { checkSiteInfo } from './site.js'
 import { shippingHandler } from './tracking.js'
 import { isWhere, topLevelFields } from './internal.js'
-import { KIT_COLLECTION_SLUGS, type KitCollectionSlug, LABEL_MEMBERS, type ResolvedOptions, type SampleKitsOptions } from './types.js'
+import { KIT_COLLECTION_SLUGS, kitSlugsOf, type KitCollectionSlug, LABEL_MEMBERS, type ResolvedOptions, type SampleKitsOptions } from './types.js'
 
 /**
  * Sample Kits for Payload. Adds the ten kit collections, with the site's own fields and changes
@@ -96,6 +96,15 @@ export function checkOptions(options: SampleKitsOptions, config: Config): Resolv
   if (scope?.isLabUser !== undefined && !isFn(scope.isLabUser)) fail('`scope.isLabUser` must be a function (req, lab) => boolean, or left out.')
   if (options.results !== undefined) for (const k of ['accept', 'view'] as const) if (!isFn(options.results[k])) fail(`\`results.${k}\` must be a function.`)
   if (options.results?.verifyUpload !== undefined && !isFn(options.results.verifyUpload)) fail('`results.verifyUpload` must be a function ({ fileId, req }) => { fileId, name, size, type, sha256 }, or left out.')
+  const plates = options.results?.plates
+  if (plates !== undefined) {
+    if (!plates || typeof plates !== 'object' || !isFn(plates.keep)) fail('`results.plates.keep` must be a function ({ kind, files, kit, lab, plate, req }) => file ids.')
+    if (options.results?.verifyUpload !== undefined) fail('`results.plates` can’t be combined with `results.verifyUpload` yet: plate files are sent as bytes.')
+    for (const k of ['isReport', 'readReport', 'noRead', 'wellName'] as const) if (plates[k] !== undefined && !isFn(plates[k])) fail(`\`results.plates.${k}\` must be a function, or left out.`)
+    if (plates.maxBytes !== undefined && !(Number.isInteger(plates.maxBytes) && plates.maxBytes > 0)) fail('`results.plates.maxBytes` must be a whole number of bytes above 0, or left out.')
+    const lists: [string, unknown][] = [['traceExtensions', plates.traceExtensions], ['fileExtensions', plates.fileExtensions === 'any' ? undefined : plates.fileExtensions]]
+    for (const [k, v] of lists) if (v !== undefined && !(Array.isArray(v) && v.length > 0 && v.every((e) => typeof e === 'string' && /^\.[A-Za-z0-9]+$/.test(e)))) fail(`\`results.plates.${k}\` must be a list of file endings like ".ab1", or left out.`)
+  }
   const cap = options.results?.maxBase64Bytes
   if (cap !== undefined && !(Number.isInteger(cap) && cap > 0)) fail('`results.maxBase64Bytes` must be a whole number of bytes above 0, or left out.')
   if (options.adapters?.events !== undefined) {
@@ -144,7 +153,7 @@ export function checkOptions(options: SampleKitsOptions, config: Config): Resolv
 
   const collections = { users: 'users', orders: 'orders', products: 'products', files: 'files', ...(options.collections ?? {}) }
   const existing = new Map((config.collections ?? []).map((c) => [c.slug, c]))
-  for (const slug of KIT_COLLECTION_SLUGS) if (existing.has(slug)) fail(`the config already has a "${slug}" collection. Remove it: the plugin adds it, with the same fields.`)
+  for (const slug of kitSlugsOf(options)) if (existing.has(slug)) fail(`the config already has a "${slug}" collection. Remove it: the plugin adds it, with the same fields.`)
   const users = existing.get(collections.users)
   if (!users) fail(`there’s no "${collections.users}" collection for people. Name it with \`collections.users\`.`)
   if (!users!.auth) fail(`"${collections.users}" isn’t a collection people sign in with.`)
