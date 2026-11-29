@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Plate deliveries for the lab portal, so the first site that used the plugin can move its Kits feature onto it (D5464, D5466). Opt in with `results.plates`; without it nothing about single result files changes.
+
+- **Samples.** `receiveSample` and the server function `submitSample` take one sample at a time: a well's trace with its base calls, or one sequence file. The kit is found by the code in the Sample Name, the header, the file name or the QC report's Sample Name. A well name (`<Well>_<SampleName>_<date>_<time>`) is read for its Sample Name only, so a run date is never taken for a kit code. Your `results.accept` gets the parts in `file.sample`.
+- **Failed samples.** A well the QC report scores as no usable read, or that `accept` answers `{ status: 'failed', noRead: true }` for, makes the kit `failed` when its status is returned, at the lab or sequencing. Past those the earlier result stands and a note goes on the kit. A well with no report row or no scores is never called a failure.
+- **Held samples.** A sample no kit matches is stored through `results.plates.keep` and held for kit staff, once per identical file from that lab. A code sent to another lab, a code not sent anywhere and a code on no kit get the same answer.
+- **Plate files.** `keepPlateFile` and `submitPlateFile` keep the QC report and other plate files privately, once each. File types outside the list are refused; `fileExtensions: 'any'` keeps every type.
+- **Batches.** A batch is complete when every kit in it has a result or is a failed sample. This holds without plates too: a kit that kit staff marked failed no longer keeps its batch open.
+- **What a lab reads.** `labUploads` and `labPage`'s new `uploads` give a lab its own rows: kit codes, wells, its own sample names, outcomes and the report's scores. No file ids, kit ids, buyer, keeper, address, subject or result. `labUploadsForStaff` gives kit staff their site's held, failed and refused rows.
+- **Pure readers** for a site's own uploader, exported from the main entry and `/client`: `sortDelivery`, `parseWellName`, `codeInName`, `plateOf`, `isQcReport`, `parseQcCsv`, `qcRowFor`, `qcSaysNoRead`.
+- **A moving site's secrets.** The secret hash format is now pinned by a test, and the README says how a site keeps its printed slips working: Payload's `secret` must be the value it used as the pepper.
+
+**Upgrade notes.**
+
+- A new collection, `lab-uploads`, with the slug and field names of the first site that used the plugin, plus one hidden field, `uploadKey`. A site with its own `lab-uploads` collection removes it when it installs this version; its rows stay as they are. Rows written before have no `uploadKey`, so a file they recorded can be taken once more.
+- A new unique partial index, `sampleKits_lab_upload` on `lab-uploads.uploadKey`, needed only with `results.plates`. With `ensureIndexes: 'manual'`, run `ensureSampleKitsIndexes(payload)` before starting.
+- `KIT_COLLECTION_SLUGS` has eleven entries. `ResultMatch['outcome']` gains `failed`, which `matchResults` answers only with `results.plates`.
+- File names and headers that are well names are now read for their Sample Name in single-file uploads too. A file named only by well and run date used to be reported with the date as its code; it now has no code.
+
+Tested: 280 tests (23 new in `test/plates.test.ts`) on Payload 3.92 with in-memory MongoDB and made-up plates, files and people. They cover the readers, every refusal (signed out, a stranger, another lab's user, a lab user whose role was taken away, another site's lab user and staff, a wrong file type, a file over the limit, base64 over the limit), unknown codes held once, the same file twice in turn and at the same moment, failed reads in both kinds of status, a batch completing with a failed kit, storage or the reader throwing with nothing written, what a lab and kit staff read back, the `lab-uploads` access rules through the Local API and REST, the start-up refusals, and a secret hashed the old way activating a kit. Typecheck and build pass.
+
+Not tested: a real sequencer's files or a real QC report (the CSV here is made up to the documented layout), a real lab, a browser uploader sending a folder or a zip, real file storage, GraphQL, Postgres, the admin panel, and the first site's own providers. The same file at the same moment is tested for held samples only.
+
 ## 0.2.0 (2026-11-28)
 
 A minor version, because orders created by people who aren't kit staff now lose their kit fields (below). A `^0.1.0` range won't pick it up by itself.

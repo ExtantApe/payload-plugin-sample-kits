@@ -2,6 +2,39 @@
 
 Kept by this repo's maintainers: after each feature or fix, and at least every 14 days while it changes. Newest first.
 
+## 2026-11-29: plate deliveries, and the secret hash format
+
+280 tests. `test/plates.test.ts` (23 new), on two made-up sites with made-up plates, files and people.
+
+### Promises and the tests that prove them
+
+- **Only this lab's people send or read.** Signed out, a stranger, a keeper, another lab's user, a lab user whose role was taken away, and site B's lab user and staff all get `notLab` from `receiveSample`, `keepPlateFile`, `labUploads`, `submitSample` and `submitPlateFile`, with an oversized file too, and nothing is written: "refuses everyone who isn't this lab's, with one answer, and writes nothing". A lab id that doesn't exist or isn't an id answers the same.
+- **Each site's rows stay its own.** Site B's staff get an empty staff list and no row through the Local API or REST: "lets only kit staff read the staff list…", "shows kit staff what needs them…", "keeps the rows closed…".
+- **Wrong type or size is refused and nothing is saved.** A sample with the wrong ending, a trace sent as the sequence file, a file one byte over the limit, base64 over the limit before decoding, an empty file, and plate files of an unlisted type, no type, or over the limit: "refuses a wrong file type or a file over the limit, and saves nothing".
+- **Unknown codes are held once.** The same held file again answers the same row with nothing stored twice. A kit sent to another lab, a kit not sent anywhere and a code on no kit give the lab one identical message. Two kits named in one sample are held for staff. A run date in a well name isn't a code: "holds a sample no kit matches…".
+- **The same file twice at the same moment makes one row:** "holds one row when the same unknown file arrives twice at the same moment". The unique index is checked in "makes the unique index for identical files…".
+- **A held sample is taken later on the same row** once its kit's batch ships: "takes a held sample once its kit's batch has shipped…".
+- **A failed read** from the report makes the kit `failed`, keeps the files with the kit and no secret hash, doesn't ask the reader, and isn't held on a second send; the batch completes when the other kit's result is in: "makes the kit a failed sample…". From the reader (`noRead`), an earlier result stands with a note, and a kit with no result fails: "takes the site's word that a read is too short…".
+- **Fail closed on the site's side.** Storage throwing (failed sample, held sample, plate file), the reader throwing, and storage answering too few ids all leave no row, no event, no stored file and the kit and batch as they were; the page's answer carries no detail of the error: "writes nothing if storage or the reader throws…".
+- **Plate files are kept once each,** and one lab's file never answers for another lab's identical file: "keeps the QC report and other listed files privately, once each".
+- **A lab never reads private data.** Its rows have a fixed set of keys, and their JSON holds no file id, kit id, keeper email or id, subject name or other lab: "shows a lab its own rows…". The other lab sees only its own row.
+- **`lab-uploads` access.** Nobody but the site's kit staff reads; the dedupe key is never read; nobody creates or updates by hand, staff and maintainer included; only a maintainer deletes: "keeps the rows closed through the Local API and REST".
+- **Plates off changes nothing.** The plate actions answer `noPlates`, a trace isn't a result file, and no QC score fails a preview: "refuses plate calls where plates aren't set up…". The 257 earlier tests pass; one expectation changed, the list of collections in `test/options.test.ts`.
+- **Start-up refusals:** no `keep`, plates with `verifyUpload`, a bad limit, bad endings, a reader that isn't a function: "refuses to start with plate options that can't work".
+- **The readers** (well names, plate folder, QC report by header, no-read rule with unknown never failing, sorting a delivery): the four "reading a plate delivery (pure)" tests.
+- **The secret hash format** is pinned to a fixed digest for a made-up pepper, code and secret, and a hash written that way with Payload's secret as the pepper activates a kit while a wrong secret is refused: "keeps its printed secrets working…".
+
+### Mutation check
+
+Fourteen guards were removed one at a time, with `test/plates.test.ts` run against each: stripping private fields from the lab's list, the site filter on staff rows, the key for identical files, the earlier result standing, one stored id per file, holding once, staff read by site, maintainer-only delete, the file type list, a failed kit counting toward its batch, the size limit, the lab check running first, the hidden key, and a recorded sample being left alone. Thirteen failed the tests. The last survived: a failed re-run sent twice, on a kit that keeps its earlier result. A check for it was added to the earlier-result test, and the mutant now fails.
+
+### Gaps skipped
+
+- GraphQL on `lab-uploads` (the same access rules as REST, not run here), Postgres and the admin panel.
+- The same file at the same moment for plate files and failed samples: they share the row write and the index that the held-sample test goes through.
+- A real sequencer's files and a real QC report. The CSV here is made up to the layout the reader documents.
+- A browser uploader: the plugin ships none for plates yet.
+
 ## 2026-11-27: who sets the kit fields on the site's orders
 
 257 tests. `test/orderFields.test.ts` (13 new) puts a value in every field under `kitFulfillment`, and checks that its two lists (set by staff, set by server code only) name all of them:

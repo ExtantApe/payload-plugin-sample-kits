@@ -1,5 +1,6 @@
 import type { CollectionConfig, Field, Payload, PayloadRequest, TypedUser, Where } from 'payload'
 
+import type { PlateQc, WellName } from './plates.js'
 import type { KitStatus } from './status.js'
 
 /**
@@ -11,7 +12,7 @@ import type { KitStatus } from './status.js'
  */
 
 /** The plugin's collections. Same slugs as the first site that used it, so switching it needed no migration. */
-export const KIT_COLLECTION_SLUGS = ['kit-lots', 'kits', 'kit-events', 'box-types', 'hubs', 'labs', 'lab-batches', 'return-labels', 'kit-refunds', 'kit-notices'] as const
+export const KIT_COLLECTION_SLUGS = ['kit-lots', 'kits', 'kit-events', 'box-types', 'hubs', 'labs', 'lab-batches', 'return-labels', 'kit-refunds', 'kit-notices', 'lab-uploads'] as const
 export type KitCollectionSlug = (typeof KIT_COLLECTION_SLUGS)[number]
 
 /**
@@ -141,7 +142,24 @@ export type SiteCollections = { users?: string; orders?: string; products?: stri
  * `fileId`, `type` and the site's checked size and SHA-256 are set, and `data` and `text` are null: the site reads the
  * stored file itself.
  */
-export type ResultFile = { name: string; data: Uint8Array | null; text: string | null; sha256: string; size: number; fileId: string | null; type: string | null }
+export type ResultFile = {
+  name: string
+  data: Uint8Array | null
+  text: string | null
+  sha256: string
+  size: number
+  fileId: string | null
+  type: string | null
+  /**
+   * Set only for a sample from a plate delivery (`results.plates`): the well's trace and base calls as sent, where it
+   * sat, the lab's own name for it and the plate report's row for it. `name`, `data`, `sha256` and `size` are then the
+   * trace's when there is one, else the sequence file's, and `text` is the sequence file's text or null.
+   */
+  sample?: { trace: SampleFile | null; sequence: SampleFile | null; plate: string | null; well: string | null; sampleName: string | null; qc: PlateQc | null }
+}
+
+/** One file of a plate delivery, as the lab sent it. */
+export type SampleFile = { name: string; data: Uint8Array }
 
 /** What the site's storage says about an uploaded file, after its own checks. */
 export type VerifiedUpload = { fileId: string; name: string; size: number; type: string; sha256: string }
@@ -153,6 +171,41 @@ export type ResultAnswer = {
   summary?: string
   /** The site's record of the stored file (its `files` collection), if it stored one. */
   file?: string | number | null
+  /** With `results.plates`: every file the site stored for this sample, kept on the upload's row. Default: `file` alone. */
+  files?: (string | number)[]
+  /**
+   * With `results.plates` and `failed`: the file is fine and the sample has no usable read. The kit becomes a failed
+   * sample (when it has no result yet) and the files are kept through `plates.keep`. Without it, `failed` is a refused file.
+   */
+  noRead?: boolean
+}
+
+/**
+ * Plate deliveries (opt in): a lab sends each sample as a trace with its base calls, or one sequence file, plus the
+ * plate's QC report and whatever else came with it. The plugin checks, matches and records; the site stores. Every
+ * reader has a default from `plates.ts`.
+ */
+export type PlatesProvider = {
+  /**
+   * Store files privately and answer their ids in the site's `files` collection. Asked for a sample no kit matches
+   * (`held`), a sample with no usable read (`failed`, with its kit), the plate's QC report (`report`) and any other
+   * plate file (`extra`). Runs in the plugin's transaction: a throw rolls everything back and nothing is recorded.
+   */
+  keep: (args: { kind: 'held' | 'failed' | 'report' | 'extra'; files: SampleFile[]; kit: KitDoc | null; lab: { id: string | number; name: string }; plate: string | null; req: PayloadRequest }) => Promise<(string | number)[]>
+  /** Largest single file, in bytes. Default 4 MiB (`MAX_PLATE_FILE_BYTES`). */
+  maxBytes?: number
+  /** File endings taken as traces. Default `TRACE_EXTENSIONS`. */
+  traceExtensions?: string[]
+  /** File endings kept as plate files, besides traces and result files. Default `.csv` and `.pdf`. `'any'` keeps every file. */
+  fileExtensions?: string[] | 'any'
+  /** Is this plate file the QC report? Default: `isQcReport`. */
+  isReport?: (name: string) => boolean
+  /** Reads a QC report into rows keyed by trace file name in lower case. Default: `parseQcCsv`. */
+  readReport?: (text: string) => Map<string, PlateQc>
+  /** Does the report say this well has no usable read? Default: `qcSaysNoRead`. Unknown must stay false. */
+  noRead?: (qc: PlateQc) => boolean
+  /** The parts of a per-well file name, or null. Default: `parseWellName`. */
+  wellName?: (name: string) => WellName | null
 }
 
 /** What a result means is the site's. The plugin checks the file and matches it to a kit; the provider stores and reads it. */
@@ -183,6 +236,8 @@ export type ResultsProvider = {
   maxBytes?: number
   /** A plain-words reason a file's contents can't be used, or null, checked before `accept`. `fastaProblem` is one. */
   check?: (text: string) => string | null
+  /** Plate deliveries, sent as bytes. Leave out to keep single result files only. Can't be combined with `verifyUpload`. */
+  plates?: PlatesProvider
 }
 
 // ---------------------------------------------------------------- orders

@@ -46,6 +46,7 @@ is shaped for patients.
 | `labs` | the labs and who may use their portal |
 | `lab-batches` | kits sent together to a lab, received, results uploaded |
 | `return-labels` | prepaid return labels: bought, used, stale, canceled, refunded |
+| `lab-uploads` | added 2026-11-29 with plate deliveries: what each lab sent and what happened to it (received, failed, held, refused, kept) |
 
 **Fields on the site's collections**, by slug option, with the same names as today:
 - On orders (`orders`): the kit lines and `kitFulfillment` (labels, box plan, returns, drop-off).
