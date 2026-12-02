@@ -66,7 +66,7 @@ beforeAll(async () => {
   const user = (name: string, roles: string[]) =>
     payload.create({
       collection: 'users',
-      data: { email: `${name}-${run}@example.org`, firstName: `Fixture ${name}`, lastName: `Q${name}${run}`, password: `pw-${run}-${name}-long`, status: 'active', tenants: [{ tenant: f.site.id, roles }], location: { country: 'US', postalCode: '85234' } } as never,
+      data: { email: `${name}-${run}@example.org`, firstName: `Fixture ${name}`, lastName: `Q${name}${run}`, password: `pw-${run}-${name}-long`, status: 'active', tenants: [{ tenant: f.site.id, roles }], location: { country: 'US', postalCode: '99999' } } as never,
       context: ctx,
     }) as Promise<User>
   hubOp = await user('logistics', ['logistics'])

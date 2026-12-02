@@ -77,7 +77,7 @@ beforeAll(async () => {
   const user = (name: string, roles: string[], extra: object = {}) =>
     payload.create({
       collection: 'users',
-      data: { email: `${name}-${run}@example.org`, firstName: `Fixture ${name}`, lastName: `Q${name}${run}`, password: `pw-${run}-${name}-long`, status: 'active', tenants: [{ tenant: site.id, roles }], location: { country: 'US', postalCode: '85234' }, ...extra } as never,
+      data: { email: `${name}-${run}@example.org`, firstName: `Fixture ${name}`, lastName: `Q${name}${run}`, password: `pw-${run}-${name}-long`, status: 'active', tenants: [{ tenant: site.id, roles }], location: { country: 'US', postalCode: '99999' }, ...extra } as never,
       context: ctx,
     }) as Promise<User>
   keeper = await user('keeper', ['member'])
