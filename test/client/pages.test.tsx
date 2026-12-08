@@ -73,6 +73,21 @@ describe('staff pages', () => {
     render(<PackOrderPage result={{ ok: true, data: order({ status: 'packed', packed: 1, slipMadeAt: '2026-11-02', canShip: true }) }} actions={actions} />)
     expect(screen.getByLabelText('Tracking numbers')).toBeTruthy()
   })
+
+  it('PackOrderPage links a label only when its link is http or https, and shows anything else as text', () => {
+    const order = (labelUrl: string): PackOrderData => ({ id: 'o1', createdAt: '2026-11-01', status: 'to-pack', lines: [], kits: [], total: 1, packed: 0, slipMadeAt: null, shippedAt: null, trackingNumbers: [], dropOff: null, labels: { state: 'made', error: null, enabled: true }, boxes: [], outbound: [{ box: 1, tracking: '9400111122223333', labelUrl, unknown: false }], returns: [], canShip: false })
+    const actions = { pack: noop, unpack: noop, slip: noop, ship: noop }
+    render(<PackOrderPage result={{ ok: true, data: order(' https://labels.example.test/made-up.pdf') }} actions={actions} />)
+    expect(screen.getByRole('link', { name: 'Label for box 1 (opens in a new tab)' }).getAttribute('href')).toBe('https://labels.example.test/made-up.pdf')
+    cleanup()
+    for (const bad of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,hi', 'vbscript:msgbox(1)', '//elsewhere.example', '\u0001javascript:alert(1)', 'https://user:pass@elsewhere.example']) {
+      const { container } = render(<PackOrderPage result={{ ok: true, data: order(bad) }} actions={actions} />)
+      expect(screen.queryByRole('link', { name: /Label for box 1/ }), bad).toBeNull()
+      expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href') ?? ''), bad).not.toContainEqual(expect.stringMatching(/javascript|data:|vbscript|elsewhere/i))
+      expect(container.textContent).toContain(`Label for box 1: ${bad}`)
+      cleanup()
+    }
+  })
 })
 
 describe('the lab page', () => {

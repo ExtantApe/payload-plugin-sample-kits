@@ -2,6 +2,28 @@
 
 Kept by this repo's maintainers: after each feature or fix, and at least every 14 days while it changes. Newest first.
 
+## 2026-12-08: label links
+
+346 tests, 63 new: `test/labelUrl.test.ts` (52), three in `test/shipping.test.ts`, one in `test/client/pages.test.tsx` and seven in `test/client/stations.test.tsx`.
+
+### Promises and the tests that prove them
+
+- **Only http and https label links are written.** The pure check, on 21 unsafe values and the safe forms: "refuses %j" and "keeps plain http and https addresses…". Both fields carry the same `validate`: "checks both fields in the admin form too". Each unsafe value is refused on a return label, created and updated, with nothing written: "refuses %j on a return label…". A bulk update changes no row: "refuses a bulk update of return labels…". An order's outbound labels refuse it on create and update, single and bulk, and on an order without kit lines, where Payload's admin condition makes it skip `validate` and the save hook refuses it: "refuses an unsafe link on an order's outbound labels…". REST and GraphQL can't write either field (403 or no change): "refuses REST writes…" and "refuses GraphQL writes the same way".
+- **Staff settling an unclear label can't add one.** `settleUnknownLabel` refuses five unsafe links with nothing changed, then takes a safe one trimmed: "refuses a link that isn't http or https when staff settle…".
+- **A bad link from the carrier doesn't lose the label.** The labels are recorded as bought, with tracking, and no link: "keeps a bought label whose link from the carrier isn't http or https…". The keeper gets no link: "gives the keeper no link when the carrier's link isn't http or https".
+- **Only a safe link is read back.** An unsafe link written straight to the database reads as null through the Local API, REST and GraphQL, and as empty from `packOrderPage` and `returnsPage`: "reads an unsafe stored link as empty everywhere it is returned…". The plugin's own save of such an order still works and clears it: "still lets the plugin save an order holding an unsafe old link…".
+- **The pages never link anything else.** `PackOrderPage` links a safe label and shows seven unsafe ones as text: "PackOrderPage links a label only when…". `ReturnLabelButton` shows each of seven unsafe links as text, with no link: "ReturnLabelButton shows %j as text, never as a link".
+
+### Mutation check
+
+Each change was taken out one at a time and the label tests run against it: the save hook (1 test fails), the read hook (2), the trim (1), the check on carrier links in the purchase record (1) and on the order's outbound labels (1), `settleUnknownLabel`'s check (1), and the check in both renderers (8). Taking out `validate` alone fails only the config test, since the save hook refuses the same values; `validate` is there for the admin form's message.
+
+### Gaps skipped
+
+- The server functions' own filtering (`packOrderPage`, `returnsPage`, the keeper's label) is a second line behind the read hook; taking it out fails nothing, and it stays.
+- The admin form's error message in a real browser: Payload's own display of a field error.
+- A real carrier's label links. Postgres.
+
 ## 2026-11-29: held samples, one kit in two wells, QC rows by well, and plates off
 
 283 tests. Four new in `test/plates.test.ts`, one replaced, three changed.

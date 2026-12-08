@@ -9,6 +9,7 @@ import { committedRows, type LedgerRow, PENDING, recordedPurchase, rowsForSlot, 
 import { getKitOrder, orderKits, saveFulfillment, siteOfRecord } from './packing.js'
 import { recordedRefund } from './refunds.js'
 import type { KitOrder, LabelShipping, Parcel, ResolvedOptions } from './types.js'
+import { httpUrlMessage, safeHttpUrl, validateHttpUrl } from './url.js'
 
 /**
  * Prepaid return labels: one per outbound box, and an extra for a kit a keeper wants to send back early.
@@ -143,7 +144,7 @@ export async function makeOrderReturnLabels(req: PayloadRequest, input: { order:
     made,
     current: existing.length - made - unknown,
     unknown,
-    labels: existing.filter((l) => l.status === 'active').map((l) => ({ box: l.box ?? null, kind: l.kind, tracking: l.tracking ?? '', labelUrl: l.labelUrl ?? '' })),
+    labels: existing.filter((l) => l.status === 'active').map((l) => ({ box: l.box ?? null, kind: l.kind, tracking: l.tracking ?? '', labelUrl: safeHttpUrl(l.labelUrl) ?? '' })),
     ...(error || unknown ? { error: error ?? unknownStop().message } : {}),
   }
 }
@@ -208,7 +209,7 @@ export async function reprintReturnLabel(req: PayloadRequest, input: { label: st
   const made = await inTransaction(req, (req) => buyReturnLabel(req, o, s, { site, order, hub, key, box: label.box ?? null, kind: label.kind as 'box' | 'extra', kits: (label.kits ?? []).map((k) => idOf(k)!), source: 'admin' }))
   if (made.unknown) return { result: 'unknown' as const, refund: null, tracking: '', labelUrl: '' }
   const refund = await inTransaction(req, (req) => retire(req, s, label))
-  return { result: 'made' as const, refund, tracking: made.label.tracking ?? '', labelUrl: made.label.labelUrl ?? '' }
+  return { result: 'made' as const, refund, tracking: made.label.tracking ?? '', labelUrl: safeHttpUrl(made.label.labelUrl) ?? '' }
 }
 
 
@@ -239,13 +240,13 @@ export async function customerReturnLabel(req: PayloadRequest, input: { code: st
   })
   const { kit, order, hub, key, mine } = prep
   const current = mine.find((l) => l.status === 'active' && l.addressKey === key)
-  if (current) return { result: 'current' as const, labelUrl: current.labelUrl ?? '', tracking: current.tracking ?? '' }
+  if (current) return { result: 'current' as const, labelUrl: safeHttpUrl(current.labelUrl) ?? '', tracking: current.tracking ?? '' }
   // A `buying` or `unknown` label for this box or kit is refused by the record keeper, before the carrier is asked.
   const stale = mine.find((l) => l.status === 'active')
   const made = await inTransaction(req, (req) => buyReturnLabel(req, o, s, { site, order, hub, key, ...(input.extra ? { box: null, kind: 'extra' as const, kits: [String(kit.id)] } : { box: stale?.box ?? 1, kind: 'box' as const }), source: 'customer' }))
   if (made.unknown) return { result: 'unknown' as const, labelUrl: '', tracking: '' }
   if (stale) await inTransaction(req, (req) => retire(req, s, stale))
-  return { result: 'made' as const, labelUrl: made.label.labelUrl ?? '', tracking: made.label.tracking ?? '' }
+  return { result: 'made' as const, labelUrl: safeHttpUrl(made.label.labelUrl) ?? '', tracking: made.label.tracking ?? '' }
 }
 
 /** Return-label spend with production labels, for reporting (kit staff). Lost: retired without its money back. */
@@ -378,7 +379,8 @@ export async function settleUnknownLabel(req: PayloadRequest, input: { label?: s
   const site = await siteOf(o, req)
   const found = input?.found ?? null
   if (found && (!/^[A-Z0-9]{8,40}$/i.test(String(found.tracking ?? '')) || !String(found.shipmentId ?? '').trim())) throw new KitError('labelDetails', 'Give the label’s tracking number and the carrier’s shipment id, as the carrier shows them.')
-  const fields = found ? { tracking: found.tracking.toUpperCase(), shipmentId: found.shipmentId.trim(), labelUrl: found.labelUrl ?? null, costCents: Number.isInteger(found.costCents) ? found.costCents : null, carrier: found.carrier ?? null, service: found.service ?? null, mode: found.mode ?? null } : {}
+  if (found && validateHttpUrl(found.labelUrl) !== true) throw new KitError('labelUrl', `The label link: ${httpUrlMessage}`)
+  const fields = found ? { tracking: found.tracking.toUpperCase(), shipmentId: found.shipmentId.trim(), labelUrl: safeHttpUrl(found.labelUrl), costCents: Number.isInteger(found.costCents) ? found.costCents : null, carrier: found.carrier ?? null, service: found.service ?? null, mode: found.mode ?? null } : {}
   return inTransaction(req, async (req) => {
     // The row: named, or the outbound one for the order's box. Read as committed, since it's written outside transactions.
     let row: LedgerRow | undefined

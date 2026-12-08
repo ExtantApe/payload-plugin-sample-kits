@@ -75,6 +75,7 @@
     "@extantape/payload-plugin-scan": "0.1.0",
     "@extantape/payload-plugin-wizards": "0.1.0",
     "@payloadcms/db-mongodb": "3.92.1",
+    "@payloadcms/graphql": "3.92.1",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^24.0.0",
     "@types/react": "^19.3.0",

@@ -218,6 +218,15 @@ describe('forms', () => {
     await waitFor(() => expect(document.activeElement).toBe(link))
   })
 
+  it.each(['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:application/pdf;base64,aGk=', 'vbscript:msgbox(1)', '//elsewhere.example/label.pdf', '\u0001javascript:alert(1)', 'https://user:pass@elsewhere.example/label.pdf'])('ReturnLabelButton shows %j as text, never as a link', async (labelUrl) => {
+    const action = vi.fn(async () => ({ ok: true as const, data: { labelUrl, message: 'Your return label is ready.' } }))
+    const { container } = render(<ReturnLabelButton code="272727000001" action={action} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Get my return label' }))
+    await waitFor(() => expect(container.textContent).toContain(labelUrl))
+    expect(container.querySelector('a')).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
   it('SlipMaker asks first, then shows each kit’s barcode, secret and link, with focus on the slip', async () => {
     const action = vi.fn(async () => ({ ok: true as const, data: { kits: [{ code: '272727000001', secret: 'MADEUP12AB', link: 'https://kits.example.test/my-tests/activate?kit=272727000001#s=MADEUP12AB', label: null }] } }))
     render(<SlipMaker order="order-1" action={action} />)
