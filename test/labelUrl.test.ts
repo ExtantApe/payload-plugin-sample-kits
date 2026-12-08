@@ -98,7 +98,8 @@ describe('safeHttpUrl', () => {
     expect(safeHttpUrl('HTTPS://Labels.Example.test/A.pdf')).toBe('HTTPS://Labels.Example.test/A.pdf')
     expect(safeHttpUrl(` ${GOOD}\n`)).toBe(GOOD)
     expect(safeHttpUrl('https://labels.example.test/files/@scope/label.pdf')).toBe('https://labels.example.test/files/@scope/label.pdf')
-    for (const empty of ['', null, undefined]) expect(validateHttpUrl(empty)).toBe(true)
+    // Whitespace only is empty, as the field trims it.
+    for (const empty of ['', null, undefined, '  \t ']) expect(validateHttpUrl(empty)).toBe(true)
     // The same check for the client components.
     expect(clientSafeHttpUrl).toBe(safeHttpUrl)
   })

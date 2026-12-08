@@ -1293,4 +1293,13 @@ describe('label links from the carrier and from staff', () => {
     expect((await order(id)).kitFulfillment.outboundLabels[0]).toMatchObject({ unknown: false, labelUrl: 'https://labels.example.test/found.pdf' })
     expect((await rawRows(id)).find((r) => r.kind === 'outbound')).toMatchObject({ status: 'active', labelUrl: 'https://labels.example.test/found.pdf' })
   })
+
+  it('takes a blank link when staff settle an unclear label as no link, as the field does', async () => {
+    const id = await newOrder()
+    ship.fail('buy', 'MAYBE_BOUGHT')
+    expect((await makeOrderLabels(await as(staffA), { order: id })).state).toBe('failed')
+    expect(await settleUnknownLabel(await as(staffA), { order: id, box: 1, found: { tracking: '9400999988885555', shipmentId: 'shp_made_up_blank', labelUrl: '   ' } })).toEqual({ result: 'bought' })
+    expect((await order(id)).kitFulfillment.outboundLabels[0].labelUrl ?? null).toBeNull()
+    expect((await rawRows(id)).find((r) => r.kind === 'outbound')!.labelUrl ?? null).toBeNull()
+  })
 })

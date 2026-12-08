@@ -9,7 +9,8 @@ const trim: FieldHook = ({ value }) => (typeof value === 'string' ? value.trim()
 
 /**
  * Before saving, whatever skipped `validate` (Payload skips it where an admin condition hides the field): a new
- * value that isn't a safe web address is refused. A value already stored is left for the read hook to hide.
+ * value that isn't a safe web address is refused. An unsafe value stored before this check isn't refused here:
+ * Payload reads the old document through the read hook, which turns it into null, so the next save writes null.
  */
 const guard: FieldHook = ({ value, previousValue, path, collection, req }) => {
   if (empty(value) || value === previousValue || safeHttpUrl(value) !== null) return value

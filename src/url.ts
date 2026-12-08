@@ -26,5 +26,6 @@ export function safeHttpUrl(value: unknown): string | null {
 
 export const httpUrlMessage = 'Use a web address that starts with https:// or http://, with no user name or password in it.'
 
-/** Field validation: empty, or a safe web address. */
-export const validateHttpUrl = (value: unknown): true | string => (value === null || value === undefined || value === '' || safeHttpUrl(value) !== null ? true : httpUrlMessage)
+/** Field validation: empty (whitespace only counts as empty, as the field trims it), or a safe web address. */
+export const validateHttpUrl = (value: unknown): true | string =>
+  value === null || value === undefined || (typeof value === 'string' && value.trim() === '') || safeHttpUrl(value) !== null ? true : httpUrlMessage
