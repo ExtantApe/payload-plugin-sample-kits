@@ -6,6 +6,7 @@ import type { BatchRow, KitsHomeData, PackingQueueRow, PackOrderData, ReturnsDat
 import { STAFF_NAV, STAFF_PATHS, type StaffPaths } from '../ui/nav.js'
 import { LINK_TARGET } from '../ui/slots.js'
 import { KIT_STATUS_LABELS, type KitStatus } from '../status.js'
+import { safeHttpUrl } from '../url.js'
 import { day, keyOf, tx } from '../ui/text.js'
 
 const word = (s: string) => KIT_STATUS_LABELS[s as KitStatus] ?? s
@@ -220,10 +221,13 @@ export function PackOrderPage({
                   <li key={`o${l.box}`}>
                     {l.unknown ? (
                       tx(text, 'labelUnknown', { box: l.box })
-                    ) : l.labelUrl ? (
-                      <a href={l.labelUrl} target="_blank" rel="noopener noreferrer" style={LINK_TARGET}>
+                    ) : safeHttpUrl(l.labelUrl) ? (
+                      <a href={safeHttpUrl(l.labelUrl)!} target="_blank" rel="noopener noreferrer" style={LINK_TARGET}>
                         {tx(text, 'labelLink', { box: l.box })} {tx(text, 'opensNewTab')}
                       </a>
+                    ) : l.labelUrl ? (
+                      // Only http and https become links; anything else is shown as text.
+                      `${tx(text, 'labelLink', { box: l.box })}: ${l.labelUrl}`
                     ) : null}
                   </li>
                 ))}

@@ -8,6 +8,7 @@ import { cancelUnneededReturnLabels, SKIP_LABEL_CANCEL } from './returns.js'
 import { KIT_EVENT_LABELS, KIT_EVENT_TYPES, KIT_STATUS_LABELS, KIT_STATUSES } from './status.js'
 import type { AddressProblem, ResolvedOptions } from './types.js'
 import { US_STATES } from './usStates.js'
+import { urlField } from './urlField.js'
 
 /**
  * The plugin's eleven collections, with the same slugs and field names as the first site that used it.
@@ -583,7 +584,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
         { name: 'mode', type: 'select', options: ['test', 'production'] },
         { name: 'refund', type: 'text', admin: { description: 'Refund for a replaced or canceled label: submitted, refunded, rejected, refused, too-old or failed.' } },
       ] },
-      { name: 'labelUrl', type: 'text' },
+      urlField('labelUrl'),
       { name: 'shipmentId', type: 'text' },
       { name: 'reference', type: 'text', admin: { description: 'What the purchase was called at the carrier, to look it up.' } },
       // The claim on an order's box (or a kit, for an extra) while a purchase is buying or unknown. Unique where set.

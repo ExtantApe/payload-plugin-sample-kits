@@ -2,6 +2,7 @@ import type { Field, FieldAccess } from 'payload'
 
 import { isStaff } from './internal.js'
 import type { ResolvedOptions } from './types.js'
+import { urlField } from './urlField.js'
 
 /**
  * The fields the plugin adds to the site's `orders` and `products` collections, with the site's names and
@@ -130,7 +131,7 @@ export function orderFields(o: ResolvedOptions): Field[] {
           { name: 'carrier', type: 'text' },
           { name: 'service', type: 'text' },
           { name: 'costCents', type: 'number' },
-          { name: 'labelUrl', type: 'text' },
+          urlField('labelUrl'),
           { name: 'shipmentId', type: 'text' },
           { name: 'mode', type: 'text' },
           { name: 'weightOz', type: 'number' },

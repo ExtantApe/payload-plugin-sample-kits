@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 
 import { code128SVG } from '../barcode.js'
+import { safeHttpUrl } from '../url.js'
 import { FIELD, LINK_TARGET, TARGET } from '../ui/slots.js'
 import { keyOf, tx, type UiText } from '../ui/text.js'
 import { LiveRegions, useRun, type Action } from './common.js'
@@ -112,12 +113,15 @@ export function ReturnLabelButton({ code, action, text }: { code: string; action
       }}>
         {tx(text, 'getReturnLabel')}
       </button>
-      {url ? (
+      {url && safeHttpUrl(url) ? (
         <p>
-          <a ref={link} href={url} target="_blank" rel="noopener noreferrer" style={LINK_TARGET}>
+          <a ref={link} href={safeHttpUrl(url)!} target="_blank" rel="noopener noreferrer" style={LINK_TARGET}>
             {tx(text, 'openLabel')} {tx(text, 'opensNewTab')}
           </a>
         </p>
+      ) : url ? (
+        // Only http and https become links; anything else is shown as text.
+        <p>{url}</p>
       ) : null}
       <LiveRegions said={said} busy={busy} text={text} />
     </div>

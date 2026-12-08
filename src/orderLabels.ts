@@ -9,6 +9,7 @@ import { getKitOrder, saveFulfillment, siteOfRecord } from './packing.js'
 import { pendingOnOrder, recordedPurchase, rowsForSlot } from './ledger.js'
 import { buyReturnLabel, labelsOf } from './returns.js'
 import type { KitOrder, LabelShipping, OutboundLabel, ResolvedOptions, SavedBox } from './types.js'
+import { safeHttpUrl } from './url.js'
 
 /**
  * Labels at order time. As soon as an order can be packed, its box plan is chosen by label cost and, per box,
@@ -139,7 +140,7 @@ async function run(req: PayloadRequest, o: ResolvedOptions, site: string | undef
         // A purchase whose link was lost to a rollback is linked again, never bought again.
         const kept = (await rowsForSlot(req.payload, { order: order.id, kind: 'outbound', box: b.box }, ['active']))[0]
         if (kept) {
-          outbound.push({ ...entry, tracking: kept.tracking, carrier: kept.carrier, service: kept.service, costCents: kept.costCents, labelUrl: kept.labelUrl, shipmentId: kept.shipmentId, mode: kept.mode, at: kept.createdAt })
+          outbound.push({ ...entry, tracking: kept.tracking, carrier: kept.carrier, service: kept.service, costCents: kept.costCents, labelUrl: safeHttpUrl(kept.labelUrl), shipmentId: kept.shipmentId, mode: kept.mode, at: kept.createdAt })
         } else {
           const quote = await s.quote(req.payload, { from: where.from, to: where.customer, parcel, reference }, req).catch((e: unknown) => {
             throw carrierRefusal(e)
@@ -152,7 +153,7 @@ async function run(req: PayloadRequest, o: ResolvedOptions, site: string | undef
           }
           const label = made.label!
           bought++
-          outbound.push({ ...entry, tracking: label.tracking, carrier: label.carrier, service: label.service, costCents: label.rateCents, labelUrl: label.labelUrl, shipmentId: label.shipmentId, mode: label.mode, at: new Date().toISOString() })
+          outbound.push({ ...entry, tracking: label.tracking, carrier: label.carrier, service: label.service, costCents: label.rateCents, labelUrl: safeHttpUrl(label.labelUrl), shipmentId: label.shipmentId, mode: label.mode, at: new Date().toISOString() })
         }
         await saveFulfillment(req, o, order, { outboundLabels: outbound, trackingNumbers: outbound.filter((l) => l.tracking).map((l) => l.tracking!) }, 'outbound label')
         return null

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Only allow http and https links in the label fields.
+
+- `labelUrl`, on `return-labels` and on an order's `kitFulfillment.outboundLabels`, must be an `https://` or `http://` web address (any case) with no user name or password. It's trimmed when saved. Anything else, `//host`, other schemes and control characters included, is refused on create and update through the Local API, bulk updates included, and nothing is written. The field's `validate` gives the admin form its message, and a save hook refuses the same values where Payload skips `validate` (on an order without kit lines, where an admin condition hides the kit fields). REST and GraphQL already couldn't write either field, and still can't.
+- `settleUnknownLabel` refuses a `found.labelUrl` that breaks the rule, with the code `labelUrl`, before anything changes. A blank link, there and in the fields, counts as no link.
+- A label link from the carrier that breaks the rule isn't stored. The label is recorded as bought, with its tracking, and without the link.
+- On read, a stored link that breaks the rule comes back as `null` through the Local API, REST and GraphQL, and as an empty string from `packOrderPage`, `returnsPage`, `getReturnLabel`, `submitReprint` and the functions behind them. The plugin's next save of an order writes `null` over such a link in its outbound labels. `payload.findDistinct` (Local API only) skips read hooks and returns an old `return-labels` link as stored.
+- The check doesn't strip zero-width or bidirectional characters and has no length limit.
+- `PackOrderPage` and `ReturnLabelButton` link a label only when its link is http or https; anything else shows as plain text.
+- New exports: `safeHttpUrl()` from the main entry and `/client`, and `validateHttpUrl()` from the main entry. `@payloadcms/graphql` 3.92.1 is a new dev dependency, for the GraphQL tests.
+
+Tested: 347 tests (64 new) on Payload 3.92 with in-memory MongoDB and made-up orders, labels and people. `test/labelUrl.test.ts` covers the check on `javascript:`, `data:` and `vbscript:` in mixed case, `//host`, leading whitespace and control characters, a tab or newline inside the address, `https://user:pass@host` and other sign-in forms, other schemes and relative paths; refusal of each on a return label through the Local API (create and update), a bulk update, an order's outbound labels with and without kit lines, REST (403, and an order's outbound labels unchanged) and GraphQL (nothing changed); a normal https link stored trimmed; and an unsafe stored link read back as empty through the Local API, REST, GraphQL, `packOrderPage` and `returnsPage`, with the plugin's own order save still working and clearing it. `test/shipping.test.ts` covers a carrier handing back unsafe links (labels kept without them), the keeper's return label giving no link, and `settleUnknownLabel` refusing unsafe links and taking a safe one. The client tests render `PackOrderPage` and `ReturnLabelButton` with safe and unsafe links in jsdom. Typecheck, build and the leak check pass.
+
+Not tested: `payload.findDistinct`, a real carrier's label links, the admin form's error display in a real browser, the pages in a real browser, and Postgres.
+
 ## 0.3.0 (2026-11-29)
 
 **This is not a security release. A site without `results.plates` has little to do. Read the upgrade notes below, above all the one about well names in single-file uploads. A site turning plates on removes its own `lab-uploads` collection first, and with `ensureIndexes: 'manual'` runs `ensureSampleKitsIndexes(payload)` before starting.**

@@ -1230,3 +1230,76 @@ async function makeOrderReturnLabelsAfterShip(id: string) {
   await makeOrderReturnLabels(await as(staffA), { order: id })
   await payload.update({ collection: 'orders', id, data: { kitFulfillment: { ...(await order(id)).kitFulfillment, status: 'shipped' } } as never, overrideAccess: true })
 }
+
+describe('label links from the carrier and from staff', () => {
+  /** The stored ledger rows, straight from the database, with no read hooks. */
+  const rawRows = async (id: string) => (await payload.db.find({ collection: 'return-labels', where: { order: { equals: id } }, pagination: false })).docs as Record<string, any>[]
+  /** Makes the fake carrier hand back `outbound` and `back` as label links until the returned function puts it back. */
+  const carrierLinks = (outbound: string, back: string) => {
+    const [buy, buyReturn] = [ship.adapter.buy, ship.adapter.buyReturn]
+    ship.adapter.buy = async (...args) => ({ ...(await buy(...args)), labelUrl: outbound })
+    ship.adapter.buyReturn = async (...args) => ({ ...(await buyReturn(...args)), labelUrl: back })
+    return () => Object.assign(ship.adapter, { buy, buyReturn })
+  }
+
+  it('keeps a bought label whose link from the carrier isn’t http or https, without the link', async () => {
+    const id = await newOrder()
+    const restore = carrierLinks('javascript:alert(1)', '//elsewhere.example/label.pdf')
+    try {
+      expect(await makeOrderLabels(await as(staffA), { order: id })).toMatchObject({ state: 'made', bought: 4 })
+    } finally {
+      restore()
+    }
+    const outbound = (await order(id)).kitFulfillment.outboundLabels as Record<string, any>[]
+    expect(outbound).toHaveLength(2)
+    for (const l of outbound) {
+      expect(l.tracking).toBeTruthy()
+      expect(l.labelUrl ?? null).toBeNull()
+    }
+    const rows = await rawRows(id)
+    expect(rows).toHaveLength(4)
+    for (const r of rows) {
+      expect(r.status).toBe('active')
+      expect(r.tracking).toBeTruthy()
+      expect(r.labelUrl ?? null).toBeNull()
+    }
+  })
+
+  it('gives the keeper no link when the carrier’s link isn’t http or https', async () => {
+    const id = await newOrder()
+    const { codes } = await packAll(id)
+    await markShipped(await as(staffA), { order: id })
+    const restore = carrierLinks('https://labels.example.test/out.pdf', 'JAVASCRIPT:alert(1)')
+    try {
+      await makeOrderReturnLabelsAfterShip(id)
+      expect(await customerReturnLabel(await as(buyer), { code: codes[0]! })).toMatchObject({ result: 'current', labelUrl: '' })
+      expect(await customerReturnLabel(await as(buyer), { code: codes[0]!, extra: true })).toMatchObject({ result: 'made', labelUrl: '' })
+    } finally {
+      restore()
+    }
+  })
+
+  it('refuses a link that isn’t http or https when staff settle an unclear label, changing nothing, and takes a safe one trimmed', async () => {
+    const id = await newOrder()
+    ship.fail('buy', 'MAYBE_BOUGHT')
+    expect((await makeOrderLabels(await as(staffA), { order: id })).state).toBe('failed')
+    const found = (labelUrl: string) => ({ tracking: '9400999988886666', shipmentId: 'shp_made_up_link', labelUrl })
+    for (const labelUrl of ['javascript:alert(1)', 'Data:text/html,hi', 'https://user:pass@elsewhere.example', '//elsewhere.example', '\u0001https://labels.example.test/a.pdf']) {
+      await kitErr(settleUnknownLabel(await as(staffA), { order: id, box: 1, found: found(labelUrl) }), 'labelUrl')
+    }
+    expect((await order(id)).kitFulfillment.outboundLabels).toEqual([expect.objectContaining({ box: 1, unknown: true })])
+    expect((await rawRows(id)).find((r) => r.kind === 'outbound')!.status).toBe('unknown')
+    expect(await settleUnknownLabel(await as(staffA), { order: id, box: 1, found: found(' https://labels.example.test/found.pdf ') })).toEqual({ result: 'bought' })
+    expect((await order(id)).kitFulfillment.outboundLabels[0]).toMatchObject({ unknown: false, labelUrl: 'https://labels.example.test/found.pdf' })
+    expect((await rawRows(id)).find((r) => r.kind === 'outbound')).toMatchObject({ status: 'active', labelUrl: 'https://labels.example.test/found.pdf' })
+  })
+
+  it('takes a blank link when staff settle an unclear label as no link, as the field does', async () => {
+    const id = await newOrder()
+    ship.fail('buy', 'MAYBE_BOUGHT')
+    expect((await makeOrderLabels(await as(staffA), { order: id })).state).toBe('failed')
+    expect(await settleUnknownLabel(await as(staffA), { order: id, box: 1, found: { tracking: '9400999988885555', shipmentId: 'shp_made_up_blank', labelUrl: '   ' } })).toEqual({ result: 'bought' })
+    expect((await order(id)).kitFulfillment.outboundLabels[0].labelUrl ?? null).toBeNull()
+    expect((await rawRows(id)).find((r) => r.kind === 'outbound')!.labelUrl ?? null).toBeNull()
+  })
+})

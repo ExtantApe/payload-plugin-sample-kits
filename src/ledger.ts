@@ -3,6 +3,7 @@ import type { Payload, Where } from 'payload'
 import { carrierRefusal } from './carrier.js'
 import { addressProblemsOf, busy, carrierCode, idOf, KitError } from './internal.js'
 import type { Label, ResolvedOptions } from './types.js'
+import { safeHttpUrl } from './url.js'
 
 /**
  * The record of every label purchase, kept so that a paid label is never forgotten, whatever happens to the
@@ -75,7 +76,7 @@ export const settleRow = (payload: Payload, id: LedgerRow['id'], data: Record<st
 
 export { SLOT_INDEX } from './indexes.js'
 
-export const labelFields = (label: Label) => ({ tracking: label.tracking, carrier: label.carrier, service: label.service, costCents: label.rateCents, mode: label.mode, labelUrl: label.labelUrl, shipmentId: label.shipmentId })
+export const labelFields = (label: Label) => ({ tracking: label.tracking, carrier: label.carrier, service: label.service, costCents: label.rateCents, mode: label.mode, labelUrl: safeHttpUrl(label.labelUrl), shipmentId: label.shipmentId })
 
 export const unknownStop = () => new KitError('labelUnknown', 'A label here may already have been bought: the carrier’s answer was unclear or never came. Staff check the carrier and settle it before another is bought.')
 

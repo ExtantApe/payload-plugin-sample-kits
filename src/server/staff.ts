@@ -17,6 +17,7 @@ import { makeOrderReturnLabels, reprintReturnLabel, staleReturnLabels } from '..
 import { KIT_STATUS_LABELS, type KitStatus } from '../status.js'
 import type { KitDoc, KitOrder, ResolvedOptions } from '../types.js'
 import { say, serve, text, type ServerResult } from './result.js'
+import { safeHttpUrl } from '../url.js'
 
 /**
  * Server functions for the staff pages (`/kits/*`). Each takes the request and a plain input, checks that the person
@@ -238,8 +239,8 @@ export function packOrderPage(req: PayloadRequest, input: { order: string }): Pr
       dropOff: f.returnAtEvent?.name ? { event: f.returnAtEvent.name, starts: f.returnAtEvent.starts ?? null, place: f.returnAtEvent.place } : null,
       labels: { state: f.labels?.state ?? null, error: f.labels?.error ?? null, enabled: hasShipping(o) },
       boxes: (f.plan?.boxes ?? []).map((b) => ({ box: b.box, name: b.name, kits: b.kits })),
-      outbound: (f.outboundLabels ?? []).map((l) => ({ box: l.box, tracking: l.tracking ?? '', labelUrl: l.labelUrl ?? '', unknown: l.unknown === true })),
-      returns: labels.map((l) => ({ id: String(l.id), box: (l.box as number | null) ?? null, kind: String(l.kind), status: String(l.status), tracking: String(l.tracking ?? ''), labelUrl: String(l.labelUrl ?? '') })),
+      outbound: (f.outboundLabels ?? []).map((l) => ({ box: l.box, tracking: l.tracking ?? '', labelUrl: safeHttpUrl(l.labelUrl) ?? '', unknown: l.unknown === true })),
+      returns: labels.map((l) => ({ id: String(l.id), box: (l.box as number | null) ?? null, kind: String(l.kind), status: String(l.status), tracking: String(l.tracking ?? ''), labelUrl: safeHttpUrl(l.labelUrl) ?? '' })),
       canShip: f.status === 'packed' && Boolean(f.slipMadeAt) && packed === total,
     }
   })
