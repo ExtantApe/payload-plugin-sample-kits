@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-12-11)
 
 Only allow http and https links in the label fields. The check also refuses any backslash and any Unicode format character (bidirectional controls, zero-width characters, the soft hyphen, the Unicode tag block and the like), so a link can't be read as another host by a parser that treats a backslash as a slash or look like another address. In the host part it also refuses percent-encoding, `;`, quotes, braces, a backtick, default-ignorable characters (variation selectors, Hangul fillers), ideographic dots and the division and fraction slashes, because a browser and another parser read those as different hosts. Fullwidth and small forms of those characters, and the Greek question mark, are refused too (the host is checked again after NFKC normalization), as are more slash look-alikes. Addresses with a zero-width joiner or non-joiner (some emoji and Persian words) are refused too.
 
