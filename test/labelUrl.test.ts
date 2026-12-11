@@ -236,3 +236,31 @@ describe('reading a label link stored before the check', () => {
     expect(after.kitFulfillment.outboundLabels[0].labelUrl).toBeFalsy()
   })
 })
+
+describe('safeHttpUrl refuses backslashes and invisible characters', () => {
+  // Before the fix, the refused table fails where the check returns the address instead of null.
+  const refused: Array<[string, string]> = [
+    ['backslash in the path', 'https://site.example/a\\b'],
+    ['backslash in the query', 'https://site.example/?q=a\\b'],
+    ['backslash in the fragment', 'https://site.example/#a\\b'],
+    ['backslash in the authority', 'https://site.example\\@other.example'],
+    ['backslash right after the scheme', 'https://\\site.example'],
+    ...['202A', '202B', '202C', '202D', '202E', '2066', '2067', '2068', '2069', '200B', '200C', '200D', '2060', '00AD', '034F', '061C', '180E', 'E0061', 'E0000', 'FEFF'].map(
+      (cp): [string, string] => [`U+${cp}`, `https://site.example/a${String.fromCodePoint(parseInt(cp, 16))}b`],
+    ),
+    ['BOM before the scheme', '﻿https://site.example'],
+  ]
+  it.each(refused)('refuses %s', (_label, value) => {
+    expect(safeHttpUrl(value)).toBeNull()
+  })
+
+  it.each([
+    ['an internationalized host', 'https://café.example'],
+    ['an accented letter in the path', 'https://site.example/café'],
+    ['an emoji in the query', 'https://site.example/?q=🦎'],
+    ['a percent-encoded backslash', 'https://site.example/a%5Cb'],
+    ['an ordinary query and fragment', 'https://site.example/a?q=1#details'],
+  ])('keeps %s as typed', (_label, value) => {
+    expect(safeHttpUrl(value)).toBe(value)
+  })
+})

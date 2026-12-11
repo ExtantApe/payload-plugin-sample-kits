@@ -2,6 +2,14 @@
 
 Kept by this repo's maintainers: after each feature or fix, and at least every 14 days while it changes. Newest first.
 
+## 2026-12-11: backslashes and invisible characters in label links
+
+Suite: 347 tests before, 378 after (31 new at the end of `test/labelUrl.test.ts`).
+
+- **Promise.** The web address check refuses backslashes and Unicode format characters (bidirectional, zero-width, soft hyphen, tag block, BOM). Internationalized text, emoji and a percent-encoded backslash still pass.
+- **Gap found.** A backslash after the host, and any invisible character, were stored as typed.
+- **Added (31).** Refused values for a backslash in five places, twenty invisible characters and a BOM before the scheme, and five values that must still pass. The refused table fails on the old check.
+
 ## 2026-12-08: label links
 
 347 tests, 64 new: `test/labelUrl.test.ts` (52), four in `test/shipping.test.ts`, one in `test/client/pages.test.tsx` and seven in `test/client/stations.test.tsx`.

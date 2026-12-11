@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Only allow http and https links in the label fields.
+Only allow http and https links in the label fields. The check also refuses any backslash and any Unicode format character (bidirectional controls, zero-width characters, the soft hyphen, the Unicode tag block and the like), so a link can't be read as another host by a parser that treats a backslash as a slash or look like another address.
 
 - `labelUrl`, on `return-labels` and on an order's `kitFulfillment.outboundLabels`, must be an `https://` or `http://` web address (any case) with no user name or password. It's trimmed when saved. Anything else, `//host`, other schemes and control characters included, is refused on create and update through the Local API, bulk updates included, and nothing is written. The field's `validate` gives the admin form its message, and a save hook refuses the same values where Payload skips `validate` (on an order without kit lines, where an admin condition hides the kit fields). REST and GraphQL already couldn't write either field, and still can't.
 - `settleUnknownLabel` refuses a `found.labelUrl` that breaks the rule, with the code `labelUrl`, before anything changes. A blank link, there and in the fields, counts as no link.
