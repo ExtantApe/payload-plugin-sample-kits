@@ -4,7 +4,7 @@ Kept by this repo's maintainers: after each feature or fix, and at least every 1
 
 ## 2026-12-11: backslashes and invisible characters in label links
 
-Suite: 347 tests before, 403 after (25 of those added 2026-12-11 for the host rules after a security review) (31 new at the end of `test/labelUrl.test.ts`).
+Suite: 347 tests before, 417 after (39 of those added 2026-12-11 for the host rules after a security review) (31 new at the end of `test/labelUrl.test.ts`).
 
 - **Promise.** The web address check refuses backslashes and Unicode format characters (bidirectional, zero-width, soft hyphen, tag block, BOM). Internationalized text, emoji and a percent-encoded backslash still pass.
 - **Gap found.** A backslash after the host, and any invisible character, were stored as typed.

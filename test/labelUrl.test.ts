@@ -253,6 +253,9 @@ describe('safeHttpUrl refuses backslashes and invisible characters', () => {
     ...['FE0F', '3164', 'E0100', '180B', '115F', 'FFA0', '17B4', '2800', '0338'].map(
       (cp): [string, string] => [`U+${cp} in the host`, `https://evil${String.fromCodePoint(parseInt(cp, 16))}.example`],
     ),
+    ...['\uFF1B', '\uFE54', '\u037E', '\uFF07', '\uFF02', '\uFF40', '\uFF5B', '\uFF5D', '\u29F5', '\u2216', '\u2571', '\u29F8'].map(
+      (c): [string, string] => [`U+${c.codePointAt(0)!.toString(16).toUpperCase()} in the host`, `https://good.example${c}evil.example`],
+    ),
     ...['%2E', '%E3%80%82', '%E2%80%8B', '%C2%AD', '%65', ';', "'", '{', '`', '。', '．', '｡', '∕', '⁄'].map(
       (piece): [string, string] => [`${JSON.stringify(piece)} in the host`, `https://good.example${piece}evil.example`],
     ),
@@ -268,6 +271,8 @@ describe('safeHttpUrl refuses backslashes and invisible characters', () => {
     ['a percent-encoded backslash', 'https://site.example/a%5Cb'],
     ['percent-encoding and a semicolon outside the host', 'https://site.example/a%20b;c?q=%65#x'],
     ['a port and a hyphenated host', 'https://my-site.example:8443/path'],
+    ['a fullwidth Latin host', 'https://\uFF45\uFF58\uFF41\uFF4D\uFF50\uFF4C\uFF45.org/path'],
+    ['an IPv6 literal with a port', 'http://[::1]:8080/'],
     ['an ordinary query and fragment', 'https://site.example/a?q=1#details'],
   ])('keeps %s as typed', (_label, value) => {
     expect(safeHttpUrl(value)).toBe(value)
