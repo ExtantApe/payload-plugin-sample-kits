@@ -249,6 +249,13 @@ describe('safeHttpUrl refuses backslashes and invisible characters', () => {
       (cp): [string, string] => [`U+${cp}`, `https://site.example/a${String.fromCodePoint(parseInt(cp, 16))}b`],
     ),
     ['BOM before the scheme', '﻿https://site.example'],
+    // Host-only rules (security review, 2026-12-11): a browser and another parser read these as different hosts.
+    ...['FE0F', '3164', 'E0100', '180B', '115F', 'FFA0', '17B4', '2800', '0338'].map(
+      (cp): [string, string] => [`U+${cp} in the host`, `https://evil${String.fromCodePoint(parseInt(cp, 16))}.example`],
+    ),
+    ...['%2E', '%E3%80%82', '%E2%80%8B', '%C2%AD', '%65', ';', "'", '{', '`', '。', '．', '｡', '∕', '⁄'].map(
+      (piece): [string, string] => [`${JSON.stringify(piece)} in the host`, `https://good.example${piece}evil.example`],
+    ),
   ]
   it.each(refused)('refuses %s', (_label, value) => {
     expect(safeHttpUrl(value)).toBeNull()
@@ -259,6 +266,8 @@ describe('safeHttpUrl refuses backslashes and invisible characters', () => {
     ['an accented letter in the path', 'https://site.example/café'],
     ['an emoji in the query', 'https://site.example/?q=🦎'],
     ['a percent-encoded backslash', 'https://site.example/a%5Cb'],
+    ['percent-encoding and a semicolon outside the host', 'https://site.example/a%20b;c?q=%65#x'],
+    ['a port and a hyphenated host', 'https://my-site.example:8443/path'],
     ['an ordinary query and fragment', 'https://site.example/a?q=1#details'],
   ])('keeps %s as typed', (_label, value) => {
     expect(safeHttpUrl(value)).toBe(value)
