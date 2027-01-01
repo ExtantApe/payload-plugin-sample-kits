@@ -237,8 +237,23 @@ describe('a single-site install, with no scope', () => {
 })
 
 describe('restoring a version', () => {
-  it('can’t move a record to another site', async () => {
-    const versioned = await startPayload((o) => o, { plugins: [(config) => ({ ...config, collections: (config.collections ?? []).map((c) => (c.slug === 'hubs' ? { ...c, versions: true } : c)) })] })
+  it('can’t move a record to another site, even after a host hook reads the collection on the same request', async () => {
+    const versioned = await startPayload((o) => o, {
+      plugins: [
+        (config) => ({
+          ...config,
+          collections: (config.collections ?? []).map((c) =>
+            c.slug === 'hubs'
+              ? {
+                  ...c,
+                  versions: true,
+                  hooks: { ...c.hooks, beforeValidate: [...(c.hooks?.beforeValidate ?? []), async ({ data, req }) => (await req.payload.find({ collection: 'hubs', limit: 1, req }), data)] },
+                }
+              : c,
+          ),
+        }),
+      ],
+    })
     const p = versioned.payload
     const admin = await person(p, 'A', 'admin')
     const hub = await p.create({ collection: 'hubs', data: { name: 'Made-up Hub', tenant: 'B' } as never })

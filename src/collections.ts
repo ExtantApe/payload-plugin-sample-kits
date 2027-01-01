@@ -1,4 +1,4 @@
-import { APIError, type Access, type Where, type CollectionAfterChangeHook, type CollectionBeforeChangeHook, type CollectionBeforeOperationHook, type CollectionConfig, type Field, type FieldAccess, type FieldHook } from 'payload'
+import { APIError, type Access, type Where, type CollectionAfterChangeHook, type CollectionBeforeChangeHook, type CollectionBeforeOperationHook, type CollectionSlug, type CollectionConfig, type Field, type FieldAccess, type FieldHook } from 'payload'
 
 import { normalizeKitCode, normalizeLotNumber } from './codes.js'
 import { errName, EVENT_WRITE, EVENT_WRITE_KEY, idOf, isAdmin, isMaintainer, isStaff, isWhere, personOf } from './internal.js'
@@ -223,10 +223,21 @@ const withRead = (o: ResolvedOptions, f: GuardableField, party: KitParty) => ({ 
  * but not `beforeChange`, so one hook notes it for the other.
  */
 const overridden = new WeakMap<object, Map<string, boolean>>()
-const noteOverride: CollectionBeforeOperationHook = ({ collection, overrideAccess, req }) => {
-  const notes = overridden.get(req) ?? new Map<string, boolean>()
-  overridden.set(req, notes.set(collection.slug, overrideAccess === true))
-}
+const noteOverride =
+  (o: ResolvedOptions): CollectionBeforeOperationHook =>
+  async ({ args, collection, operation, overrideAccess, req }) => {
+    const notes = overridden.get(req) ?? new Map<string, boolean>()
+    overridden.set(req, notes.set(collection.slug, overrideAccess === true))
+    // A restore's data reaches neither access nor (after a nested call on this collection) a note to trust, so its
+    // site is compared here, before anything runs.
+    if (!o.scope || operation !== 'restoreVersion' || overrideAccess === true) return
+    const slug = collection.slug as CollectionSlug
+    const { docs } = await req.payload.db.findVersions({ collection: slug, where: { id: { equals: (args as { id?: string }).id } }, limit: 1, pagination: false, req })
+    const found = docs[0] as { parent?: string; version?: Record<string, unknown> } | undefined
+    if (!found) return
+    const current = (await req.payload.db.findOne({ collection: slug, where: { id: { equals: found.parent } }, req })) as Record<string, unknown> | null
+    if (siteKey(found.version?.[o.scope.field]) !== siteKey(current?.[o.scope.field])) throw new APIError('A record stays on the site it was made for.', 403, null, true)
+  }
 const isBlank = (v: unknown) => v === null || v === undefined || v === ''
 
 /**
@@ -835,7 +846,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
   }
 
   // `lab-uploads` comes only with plate deliveries.
-  return ([KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices, ...(o.results?.plates ? [LabUploads] : [])] as CollectionConfig[]).map((c) => ({ ...c, hooks: { ...c.hooks, beforeOperation: [noteOverride] } }))
+  return ([KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices, ...(o.results?.plates ? [LabUploads] : [])] as CollectionConfig[]).map((c) => ({ ...c, hooks: { ...c.hooks, beforeOperation: [noteOverride(o)] } }))
 }
 
 /** Stored values keep the site's spelling (`cancelled`), so no data changes; labels use US spelling. */
