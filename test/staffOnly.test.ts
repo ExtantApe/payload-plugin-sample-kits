@@ -57,7 +57,7 @@ function refused<T>(r: ServerResult<T>, code: string) {
 const kitsWithCode = async (code: string) => (await payload.count({ collection: 'kits', where: { code: { equals: code } }, overrideAccess: true })).totalDocs
 const eventsOf = async (code: string) => {
   const kit = (await payload.find({ collection: 'kits', where: { code: { equals: code } }, limit: 1, overrideAccess: true, depth: 0 })).docs[0]
-  return (await payload.find({ collection: 'kit-events', where: { kit: { equals: kit!.id } }, sort: 'createdAt', pagination: false, overrideAccess: true, depth: 0 })).docs.map((e) => (e as { type: string }).type)
+  return (await payload.find({ collection: 'kit-events', where: { kit: { equals: kit!.id } }, sort: 'createdAt', pagination: false, overrideAccess: true, depth: 0 })).docs.map((e) => String((e as unknown as { type: string }).type))
 }
 const labBatchOf = async (code: string) => {
   const kit = (await payload.find({ collection: 'kits', where: { code: { equals: code } }, limit: 1, overrideAccess: true, depth: 0 })).docs[0] as { labBatch?: unknown } | undefined
