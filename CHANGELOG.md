@@ -2,7 +2,7 @@
 
 ## 0.3.2 (2027-01-01)
 
-**Security release. Every site using `scope` should upgrade. Nothing else to do: no option, data or schema changes.**
+**Security release. Every site using `scope` should upgrade. Nothing else to do with `scope`: no option, data or schema changes.**
 
 With `scope`, writes through the API now keep to the request's site on every plugin collection with a site field.
 
@@ -11,7 +11,9 @@ With `scope`, writes through the API now keep to the request's site on every plu
 - Duplicates are held to the same rule, and so are version restores on a site that turns versions on.
 - Server code that overrides access (the Local API's default, seeds, webhooks, jobs and the plugin's own actions) is unchanged and can still write to any site.
 - A person on several sites works on the one `scope.of(req)` gives for the request. Moving a record between sites is now for server code only.
-- Single-site installs, with no `scope`, are unchanged.
+- Single-site installs, with no `scope`, are unchanged by the above.
+
+Also fixed: with no `scope`, MongoDB refused to build the unique index on lot numbers and kit codes, so the app could fail at startup. If you run without `scope`, check that `kit-lots.lotNumber` and `kits.code` have unique indexes, and remove any repeats first.
 
 Tested: 12 new tests in `test/siteScope.test.ts` on Payload 3.92 with in-memory MongoDB and made-up people and records on two made-up sites. They cover create, update, bulk update and duplicate through the Local API with `overrideAccess: false`, create and update through REST and GraphQL, a person with no site, server code writing and moving records with and without a person on the request, and a single-site install. Not tested: version restores (no plugin collection has versions by default), Payload's multi-tenant plugin itself, and Postgres.
 

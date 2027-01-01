@@ -315,6 +315,7 @@ const inPersonReturn = (o: ResolvedOptions): CollectionAfterChangeHook => async 
 export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
   const { users, orders, files } = o.collections
   const site = o.scope?.field
+  // With no scope the unique index is on the field alone, so a second, plain index there would clash with it.
   const unique = (field: string) => [{ fields: site ? [site, field] : [field], unique: true }]
   const stamp = stampSite(o)
   const buyerRead = kitFieldRead(o, 'buyer')
@@ -349,7 +350,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
       ],
     },
     fields: [
-      { name: 'lotNumber', type: 'text', required: true, index: true, hooks: { beforeChange: [lotNumberRule] }, admin: { description: 'Digits only, e.g. 275864. Kit codes in this lot start with it. Can’t change.' } },
+      { name: 'lotNumber', type: 'text', required: true, index: !!site, hooks: { beforeChange: [lotNumberRule] }, admin: { description: 'Digits only, e.g. 275864. Kit codes in this lot start with it. Can’t change.' } },
       { type: 'row', fields: [{ name: 'manufacturer', type: 'text' }, { name: 'model', type: 'text', admin: { description: 'The manufacturer’s product number.' } }] },
       { type: 'row', fields: [
         { name: 'expiresOn', type: 'date', admin: { date: { pickerAppearance: 'dayOnly' }, description: 'Kits past this date can’t be packed or activated.' } },
@@ -389,7 +390,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
     access: { read: kitRead(o), create: staffCreate(o), update: staffUpdate(o), delete: adminWrite(o) },
     hooks: { beforeChange: [stamp], afterChange: [inPersonReturn(o)] },
     fields: [
-      { name: 'code', type: 'text', required: true, index: true, hooks: { beforeChange: [kitCodeRule] }, admin: { description: 'The number under the tube’s barcode. Can’t change.' } },
+      { name: 'code', type: 'text', required: true, index: !!site, hooks: { beforeChange: [kitCodeRule] }, admin: { description: 'The number under the tube’s barcode. Can’t change.' } },
       { name: 'lot', type: 'relationship', relationTo: 'kit-lots', required: true, index: true },
       {
         name: 'status',
