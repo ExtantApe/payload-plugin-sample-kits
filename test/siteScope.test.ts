@@ -177,7 +177,36 @@ describe('an update through the API never moves a record to another site', () =>
   })
 })
 
+describe('a blank or odd site value', () => {
+  it('stamps a blank one with the person’s site', async () => {
+    for (const slug of SLUGS) {
+      expect((await payload.create({ collection: slug, data: { ...made[slug](), tenant: '' } as never, ...api(ownerOf(slug)) })).tenant, slug).toBe('A')
+    }
+  })
+
+  it('refuses one that isn’t a single id, on create and update', async () => {
+    const before = await payload.count({ collection: 'hubs' })
+    const id = await seed('hubs')
+    for (const tenant of [['B'], ['A', 'B'], { value: 'B' }]) {
+      await expect(payload.create({ collection: 'hubs', data: { ...made.hubs(), tenant } as never, ...api(adminA) })).rejects.toThrow()
+      await expect(payload.update({ collection: 'hubs', id, data: { tenant } as never, ...api(adminA) })).rejects.toThrow()
+    }
+    expect((await raw('hubs', id))?.tenant).toBe('A')
+    expect((await payload.count({ collection: 'hubs' })).totalDocs).toBe(before.totalDocs + 1)
+  })
+})
+
 describe('server code that overrides access is unchanged', () => {
+  it('stays unchanged when it passes on a signed-in REST request', async () => {
+    const id = await seed('hubs', 'B')
+    const req = await createLocalReq({ user: { ...adminA, collection: 'users' } as never }, payload)
+    req.payloadAPI = 'REST'
+    await payload.update({ collection: 'hubs', id, data: { tenant: 'A' } as never, req })
+    expect((await raw('hubs', id))?.tenant).toBe('A')
+    const made_ = (await payload.create({ collection: 'hubs', data: { ...made.hubs(), tenant: 'B' } as never, req })) as Doc
+    expect(made_.tenant).toBe('B')
+  })
+
   it('creates a record on any site and moves one between sites, with or without a person on the request', async () => {
     const id = await seed('hubs', 'B')
     expect((await raw('hubs', id))?.tenant).toBe('B')
@@ -204,5 +233,19 @@ describe('a single-site install, with no scope', () => {
     } finally {
       await single.payload.destroy()
     }
+  })
+})
+
+describe('restoring a version', () => {
+  it('can’t move a record to another site', async () => {
+    const versioned = await startPayload((o) => o, { plugins: [(config) => ({ ...config, collections: (config.collections ?? []).map((c) => (c.slug === 'hubs' ? { ...c, versions: true } : c)) })] })
+    const p = versioned.payload
+    const admin = await person(p, 'A', 'admin')
+    const hub = await p.create({ collection: 'hubs', data: { name: 'Made-up Hub', tenant: 'B' } as never })
+    await p.update({ collection: 'hubs', id: hub.id, data: { tenant: 'A' } as never })
+    const { docs } = await p.findVersions({ collection: 'hubs', where: { 'version.tenant': { equals: 'B' } } })
+    await expect(p.restoreVersion({ collection: 'hubs', id: docs[0]!.id, ...api(admin) } as never)).rejects.toThrow()
+    expect(((await p.findByID({ collection: 'hubs', id: hub.id })) as unknown as Doc).tenant).toBe('A')
+    await p.destroy()
   })
 })

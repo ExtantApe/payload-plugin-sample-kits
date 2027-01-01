@@ -1,4 +1,4 @@
-import { APIError, type Access, type Where, type CollectionAfterChangeHook, type CollectionBeforeChangeHook, type CollectionConfig, type Field, type FieldAccess, type FieldHook } from 'payload'
+import { APIError, type Access, type Where, type CollectionAfterChangeHook, type CollectionBeforeChangeHook, type CollectionBeforeOperationHook, type CollectionConfig, type Field, type FieldAccess, type FieldHook } from 'payload'
 
 import { normalizeKitCode, normalizeLotNumber } from './codes.js'
 import { errName, EVENT_WRITE, EVENT_WRITE_KEY, idOf, isAdmin, isMaintainer, isStaff, isWhere, personOf } from './internal.js'
@@ -219,18 +219,26 @@ const withRead = (o: ResolvedOptions, f: GuardableField, party: KitParty) => ({ 
 // ---------------------------------------------------------------- the plugin's rules
 
 /**
- * With a `scope`, a person's write keeps to the request's site: a new record with another site is refused, and an
- * update can't change a record's site. Duplicates, bulk updates and version restores come through here too. Checked when
- * access isn't overridden (the API, and the Local API with `overrideAccess: false`); server code that overrides access,
- * and the plugin's own writes, keep setting the site they mean. Where Payload doesn't say whether access was overridden,
- * a signed-in person's request from REST or GraphQL is checked.
+ * Whether the running operation overrides access, per request and collection. Payload tells `beforeOperation`
+ * but not `beforeChange`, so one hook notes it for the other.
  */
-const siteRule = (o: ResolvedOptions): CollectionBeforeChangeHook => async (args) => {
-  const { data, operation, originalDoc, req } = args
-  const override = (args as { overrideAccess?: boolean }).overrideAccess
-  const checked = override === false || (override === undefined && Boolean(req.user) && req.payloadAPI !== 'local')
-  if (!o.scope || !checked) return data
+const overridden = new WeakMap<object, Map<string, boolean>>()
+const noteOverride: CollectionBeforeOperationHook = ({ collection, overrideAccess, req }) => {
+  const notes = overridden.get(req) ?? new Map<string, boolean>()
+  overridden.set(req, notes.set(collection.slug, overrideAccess === true))
+}
+const isBlank = (v: unknown) => v === null || v === undefined || v === ''
+
+/**
+ * With a `scope`, a write that doesn't override access keeps to the request's site: a new record with another site is
+ * refused, and an update can't change a record's site. Duplicates, bulk updates and version restores come through here
+ * too. Server code that overrides access, and the plugin's own writes, keep setting the site they mean. A write with no
+ * note of an override is checked.
+ */
+const siteRule = (o: ResolvedOptions): CollectionBeforeChangeHook => async ({ collection, data, operation, originalDoc, req }) => {
+  if (!o.scope || overridden.get(req)?.get(collection.slug) === true) return data
   const sent = givenSite(o, data)
+  if (sent.given && sent.site === null && !isBlank((data as Record<string, unknown>)[o.scope.field])) throw new APIError('A record needs a single site.', 403, null, true)
   if (operation === 'create') {
     const site = await siteOf(o, req)
     if (site === null || (sent.site !== null && sent.site !== site)) throw new APIError('New records go on your own site.', 403, null, true)
@@ -240,15 +248,15 @@ const siteRule = (o: ResolvedOptions): CollectionBeforeChangeHook => async (args
   return data
 }
 
-/** Stamps a new record with the request's site, when there's a scope and the record has none. */
+/** Stamps a new record with the request's site, when there's a scope and the record's is blank. */
 const stampSite = (o: ResolvedOptions): CollectionBeforeChangeHook => {
   const rule = siteRule(o)
   return async (args) => {
     const { data, operation, req } = args
     await rule(args)
-    if (!o.scope || operation !== 'create' || (data?.[o.scope.field] ?? null) !== null) return data
+    if (!o.scope || operation !== 'create' || !isBlank(data?.[o.scope.field])) return data
     const site = await o.scope.of(req)
-    if (site !== null && site !== undefined && site !== '') data[o.scope.field] = site
+    if (!isBlank(site)) data[o.scope.field] = site
     return data
   }
 }
@@ -827,7 +835,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
   }
 
   // `lab-uploads` comes only with plate deliveries.
-  return [KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices, ...(o.results?.plates ? [LabUploads] : [])]
+  return ([KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices, ...(o.results?.plates ? [LabUploads] : [])] as CollectionConfig[]).map((c) => ({ ...c, hooks: { ...c.hooks, beforeOperation: [noteOverride] } }))
 }
 
 /** Stored values keep the site's spelling (`cancelled`), so no data changes; labels use US spelling. */
