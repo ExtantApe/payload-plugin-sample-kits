@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.2 (2027-01-01)
+
+**Security release. Every site using `scope` should upgrade. Nothing else to do: no option, data or schema changes.**
+
+With `scope`, writes through the API now keep to the request's site on every plugin collection with a site field.
+
+- A new lot, kit, box type, hub or lab made through REST, GraphQL or the Local API with `overrideAccess: false` goes on the request's site. A record naming another site is refused with nothing written, and so is a request with no site. Leaving the site out still stamps it, as before.
+- An update can't change a record's site, on a single update, a bulk update or a lab batch. Sending back the site the record already has is fine, as the admin form does.
+- Duplicates are held to the same rule, and so are version restores on a site that turns versions on.
+- Server code that overrides access (the Local API's default, seeds, webhooks, jobs and the plugin's own actions) is unchanged and can still write to any site.
+- A person on several sites works on the one `scope.of(req)` gives for the request. Moving a record between sites is now for server code only.
+- Single-site installs, with no `scope`, are unchanged.
+
+Tested: 12 new tests in `test/siteScope.test.ts` on Payload 3.92 with in-memory MongoDB and made-up people and records on two made-up sites. They cover create, update, bulk update and duplicate through the Local API with `overrideAccess: false`, create and update through REST and GraphQL, a person with no site, server code writing and moving records with and without a person on the request, and a single-site install. Not tested: version restores (no plugin collection has versions by default), Payload's multi-tenant plugin itself, and Postgres.
+
 ## 0.3.1 (2026-12-11)
 
 Only allow http and https links in the label fields. The check also refuses any backslash and any Unicode format character (bidirectional controls, zero-width characters, the soft hyphen, the Unicode tag block and the like), so a link can't be read as another host by a parser that treats a backslash as a slash or look like another address. In the host part it also refuses percent-encoding, `;`, quotes, braces, a backtick, default-ignorable characters (variation selectors, Hangul fillers), ideographic dots and the division and fraction slashes, because a browser and another parser read those as different hosts. Fullwidth and small forms of those characters, and the Greek question mark, are refused too (the host is checked again after NFKC normalization), as are more slash look-alikes. Addresses with a zero-width joiner or non-joiner (some emoji and Persian words) are refused too.
