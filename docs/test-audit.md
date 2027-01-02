@@ -2,6 +2,14 @@
 
 Kept by this repo's maintainers: after each feature or fix, and at least every 14 days while it changes. Newest first.
 
+## 2027-01-01: writes stay on the request's site
+
+- **Promise.** With `scope`, staff and admins change only rows of the request's site (README, Features).
+- **Gap found.** No test sent another site in the data on create or update, or left the site blank on update, through any write path.
+- **Added (12).** `test/siteScope.test.ts`: another site refused on create for each role and collection, own or blank site taken, no site refused, duplicate, REST and GraphQL create; another, null or blank site refused on update for each collection and a lab batch, bulk update, REST (single and bulk) and GraphQL update; own-site edits still work and other sites' rows stay out of reach; server code that overrides access still writes and moves rows; a single-site install unchanged.
+- **Covered.** Version restores, on a made-up override that turns versions on for hubs.
+- **Staff-only functions (for release).** `unbatchKit`, `addBuiltKit`, `ordersWithLabelProblems`, `boxUsage`, `recalledAwaitingReplacement` and `returnLabelSpend` each call `requireStaff` first, then `siteOf`, and read or write only the request's site. No test called them as a non-staff person. **Added (5).** `test/staffOnly.test.ts`: a first case proves site A's staff see rows, so the refusals aren't empty by chance; then nobody signed in and a signed-in person with no kit role get `notStaff` from each function, from `scanUnbatch` and from `returnsPage`; site B's staff get empty reports and zero spend, `noBatch` or `notInBatch` from unbatching, and `unknownLot` from `addBuiltKit`; a Kitting build through `kittingOnBuild` is refused for a non-staff person (`notStaff`, from `addBuiltKit`), nobody signed in and site B's staff (`wrongSite`, before it), and site B's staff with a site B unit (`unknownLot`). After each, the kit is still in its batch with no `unbatched` event, and no kit exists for the unbuilt code. No caller was found unguarded. Not run yet when written.
+
 ## 2026-12-11: backslashes and invisible characters in label links
 
 Suite: 347 tests before, 417 after (39 of those added 2026-12-11 for the host rules after a security review) (31 new at the end of `test/labelUrl.test.ts`).
@@ -437,7 +445,7 @@ Not mutated: the record being written outside the transaction (moving it inside 
 | Activation refuses recalled and expired lots, even if the recall's processing never ran | `kits`: "refuses activation when the lot was recalled behind the kit's back", "refuses an expired lot" |
 | Access by role, with refusals for buyer, stranger and the signed-out | `kits`: "lets only kit staff receive…", "gives each role its collections…", "shows a buyer their own kits only…" |
 | Only exactly `true` passes; a buyer rule must be a query | `options`: "refuses truthy answers that aren't true, thrown errors, and a buyer rule that answers true" |
-| Tenancy through `scope` | `kits`: "keeps each site's kits to that site", and stamping in "gives each role its collections" |
+| Tenancy through `scope` | `kits`: "keeps each site's kits to that site", and stamping in "gives each role its collections"; writes through the API kept to the request's site in `siteScope` |
 | A provider that throws rolls the whole action back; actions join the caller's transaction | `kits`: the four "a provider that throws…" tests, and "adds a built kit inside the caller's transaction" |
 | No leak of the buyer, the secret or a subject to a stranger, or to a gift's keeper | `kits`: "says nothing about a kit's buyer, secret or subject…" |
 | Overrides can't remove the plugin's rules, and can only narrow access | `options`: "keeps status, code, secret, recall, the trail and kit access…", "refuses an override that removes a field…" |

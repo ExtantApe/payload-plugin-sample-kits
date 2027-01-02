@@ -1,4 +1,4 @@
-import { APIError, type Access, type Where, type CollectionAfterChangeHook, type CollectionBeforeChangeHook, type CollectionConfig, type Field, type FieldAccess, type FieldHook } from 'payload'
+import { APIError, type Access, type Where, type CollectionAfterChangeHook, type CollectionBeforeChangeHook, type CollectionBeforeOperationHook, type CollectionSlug, type CollectionConfig, type Field, type FieldAccess, type FieldHook } from 'payload'
 
 import { normalizeKitCode, normalizeLotNumber } from './codes.js'
 import { errName, EVENT_WRITE, EVENT_WRITE_KEY, idOf, isAdmin, isMaintainer, isStaff, isWhere, personOf } from './internal.js'
@@ -86,19 +86,30 @@ const staffAccess = (o: ResolvedOptions): Access => ({ req }) => isStaff(o, req)
 const adminAccess = (o: ResolvedOptions): Access => ({ req }) => isAdmin(o, req)
 const maintainerAccess = (o: ResolvedOptions): Access => ({ req }) => isMaintainer(o, req)
 
+/** A site id as a string: a plain id, a database id object, or a filled-in relationship's `id`. Nothing, null. */
+const siteKey = (v: unknown): string | null => {
+  if (v === null || v === undefined || v === '') return null
+  if (typeof v !== 'object') return String(v)
+  return 'toHexString' in v ? String(v) : siteKey((v as { id?: unknown }).id)
+}
+
+/** The request's site as a string, or null when there's no scope, no site, or `scope.of` throws. */
+const siteOf = async (o: ResolvedOptions, req: Parameters<Access>[0]['req']): Promise<string | null> => {
+  if (!o.scope) return null
+  try {
+    return siteKey(await o.scope.of(req))
+  } catch {
+    return null
+  }
+}
 /**
  * With a `scope`, the plugin's own access also keeps each site to its rows: whoever passes sees only rows of
  * the request's site, whether or not the site's multi-tenant plugin filters too. No site, nothing.
  */
 const siteWhere = async (o: ResolvedOptions, req: Parameters<Access>[0]['req']): Promise<Where | true | false> => {
   if (!o.scope) return true
-  let site: unknown
-  try {
-    site = await o.scope.of(req)
-  } catch {
-    return false
-  }
-  return site === null || site === undefined || site === '' ? false : { [o.scope.field]: { equals: String(site) } }
+  const site = await siteOf(o, req)
+  return site === null ? false : { [o.scope.field]: { equals: site } }
 }
 const onSite = (o: ResolvedOptions, check: Access): Access => async (args) => {
   const ok = await check(args)
@@ -109,8 +120,37 @@ const onSite = (o: ResolvedOptions, check: Access): Access => async (args) => {
   return ok === true ? site : { and: [site, ok] }
 }
 const staffRead = (o: ResolvedOptions) => onSite(o, staffAccess(o))
-const staffWrite = staffRead
 const adminWrite = (o: ResolvedOptions) => onSite(o, adminAccess(o))
+
+/**
+ * With a `scope`, a write through the API stays on the request's site: a new record goes on that site (or gets it
+ * stamped), and an update never sets the scope field to another site. Server code that overrides access is untouched.
+ * `siteRule` below holds the same line inside the save, for every write path that skips these checks or sees other data.
+ */
+const givenSite = (o: ResolvedOptions, data: unknown): { given: boolean; site: string | null } => {
+  const value = o.scope && data && typeof data === 'object' ? (data as Record<string, unknown>)[o.scope.field] : undefined
+  return { given: value !== undefined, site: siteKey(value) }
+}
+const createOnSite = (o: ResolvedOptions, check: Access): Access => async (args) => {
+  if ((await check(args)) !== true) return false
+  if (!o.scope) return true
+  const site = await siteOf(o, args.req)
+  if (site === null) return false
+  const sent = givenSite(o, args.data).site
+  return sent === null || sent === site
+}
+const updateOnSite = (o: ResolvedOptions, check: Access): Access => {
+  const rows = onSite(o, check)
+  return async (args) => {
+    const sent = givenSite(o, args.data)
+    if (o.scope && sent.given && sent.site !== (await siteOf(o, args.req))) return false
+    return rows(args)
+  }
+}
+const staffCreate = (o: ResolvedOptions) => createOnSite(o, staffAccess(o))
+const adminCreate = (o: ResolvedOptions) => createOnSite(o, adminAccess(o))
+const staffUpdate = (o: ResolvedOptions) => updateOnSite(o, staffAccess(o))
+const adminUpdate = (o: ResolvedOptions) => updateOnSite(o, adminAccess(o))
 
 /** Kit staff, or a signed-in person through the site's buyer rule (a query), on the request's site. Anyone else, nothing. */
 const kitRead = (o: ResolvedOptions): Access =>
@@ -178,12 +218,58 @@ const withRead = (o: ResolvedOptions, f: GuardableField, party: KitParty) => ({ 
 
 // ---------------------------------------------------------------- the plugin's rules
 
-/** Stamps a new record with the request's site, when there's a scope and the record has none. */
-const stampSite = (o: ResolvedOptions): CollectionBeforeChangeHook => async ({ data, operation, req }) => {
-  if (!o.scope || operation !== 'create' || (data?.[o.scope.field] ?? null) !== null) return data
-  const site = await o.scope.of(req)
-  if (site !== null && site !== undefined && site !== '') data[o.scope.field] = site
+/**
+ * Whether the running operation overrides access, per request and collection. Payload tells `beforeOperation`
+ * but not `beforeChange`, so one hook notes it for the other.
+ */
+const overridden = new WeakMap<object, Map<string, boolean>>()
+const noteOverride =
+  (o: ResolvedOptions): CollectionBeforeOperationHook =>
+  async ({ args, collection, operation, overrideAccess, req }) => {
+    const notes = overridden.get(req) ?? new Map<string, boolean>()
+    overridden.set(req, notes.set(collection.slug, overrideAccess === true))
+    // A restore's data reaches neither access nor (after a nested call on this collection) a note to trust, so its
+    // site is compared here, before anything runs.
+    if (!o.scope || operation !== 'restoreVersion' || overrideAccess === true) return
+    const slug = collection.slug as CollectionSlug
+    const { docs } = await req.payload.db.findVersions({ collection: slug, where: { id: { equals: (args as { id?: string }).id } }, limit: 1, pagination: false, req })
+    const found = docs[0] as { parent?: string; version?: Record<string, unknown> } | undefined
+    if (!found) return
+    const current = (await req.payload.db.findOne({ collection: slug, where: { id: { equals: found.parent } }, req })) as Record<string, unknown> | null
+    if (siteKey(found.version?.[o.scope.field]) !== siteKey(current?.[o.scope.field])) throw new APIError('A record stays on the site it was made for.', 403, null, true)
+  }
+const isBlank = (v: unknown) => v === null || v === undefined || v === ''
+
+/**
+ * With a `scope`, a write that doesn't override access keeps to the request's site: a new record with another site is
+ * refused, and an update can't change a record's site. Duplicates, bulk updates and version restores come through here
+ * too. Server code that overrides access, and the plugin's own writes, keep setting the site they mean. A write with no
+ * note of an override is checked.
+ */
+const siteRule = (o: ResolvedOptions): CollectionBeforeChangeHook => async ({ collection, data, operation, originalDoc, req }) => {
+  if (!o.scope || overridden.get(req)?.get(collection.slug) === true) return data
+  const sent = givenSite(o, data)
+  if (sent.given && sent.site === null && !isBlank((data as Record<string, unknown>)[o.scope.field])) throw new APIError('A record needs a single site.', 403, null, true)
+  if (operation === 'create') {
+    const site = await siteOf(o, req)
+    if (site === null || (sent.site !== null && sent.site !== site)) throw new APIError('New records go on your own site.', 403, null, true)
+    return data
+  }
+  if (sent.given && sent.site !== siteKey((originalDoc as Record<string, unknown> | undefined)?.[o.scope.field])) throw new APIError('A record stays on the site it was made for.', 403, null, true)
   return data
+}
+
+/** Stamps a new record with the request's site, when there's a scope and the record's is blank. */
+const stampSite = (o: ResolvedOptions): CollectionBeforeChangeHook => {
+  const rule = siteRule(o)
+  return async (args) => {
+    const { data, operation, req } = args
+    await rule(args)
+    if (!o.scope || operation !== 'create' || !isBlank(data?.[o.scope.field])) return data
+    const site = await o.scope.of(req)
+    if (!isBlank(site)) data[o.scope.field] = site
+    return data
+  }
 }
 
 /** A kit's code is normalized when it's created and can't change after. */
@@ -248,6 +334,7 @@ const inPersonReturn = (o: ResolvedOptions): CollectionAfterChangeHook => async 
 export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
   const { users, orders, files } = o.collections
   const site = o.scope?.field
+  // With no scope the unique index is on the field alone, so a second, plain index there would clash with it.
   const unique = (field: string) => [{ fields: site ? [site, field] : [field], unique: true }]
   const stamp = stampSite(o)
   const buyerRead = kitFieldRead(o, 'buyer')
@@ -264,7 +351,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
       defaultColumns: ['lotNumber', 'manufacturer', 'model', 'expiresOn', 'quantity', 'recalled'],
       description: 'A lot of preprinted kits. The lot number is the start of every kit code in it.',
     },
-    access: { read: staffRead(o), create: staffAccess(o), update: staffWrite(o), delete: adminWrite(o) },
+    access: { read: staffRead(o), create: staffCreate(o), update: staffUpdate(o), delete: adminWrite(o) },
     hooks: {
       beforeChange: [
         stamp,
@@ -282,7 +369,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
       ],
     },
     fields: [
-      { name: 'lotNumber', type: 'text', required: true, index: true, hooks: { beforeChange: [lotNumberRule] }, admin: { description: 'Digits only, e.g. 275864. Kit codes in this lot start with it. Can’t change.' } },
+      { name: 'lotNumber', type: 'text', required: true, index: !!site, hooks: { beforeChange: [lotNumberRule] }, admin: { description: 'Digits only, e.g. 275864. Kit codes in this lot start with it. Can’t change.' } },
       { type: 'row', fields: [{ name: 'manufacturer', type: 'text' }, { name: 'model', type: 'text', admin: { description: 'The manufacturer’s product number.' } }] },
       { type: 'row', fields: [
         { name: 'expiresOn', type: 'date', admin: { date: { pickerAppearance: 'dayOnly' }, description: 'Kits past this date can’t be packed or activated.' } },
@@ -319,10 +406,10 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
       listSearchableFields: ['code', 'identifierLabel'],
       description: 'One sample kit, by the code printed on its tube. Status follows the kit’s events.',
     },
-    access: { read: kitRead(o), create: staffAccess(o), update: staffWrite(o), delete: adminWrite(o) },
+    access: { read: kitRead(o), create: staffCreate(o), update: staffUpdate(o), delete: adminWrite(o) },
     hooks: { beforeChange: [stamp], afterChange: [inPersonReturn(o)] },
     fields: [
-      { name: 'code', type: 'text', required: true, index: true, hooks: { beforeChange: [kitCodeRule] }, admin: { description: 'The number under the tube’s barcode. Can’t change.' } },
+      { name: 'code', type: 'text', required: true, index: !!site, hooks: { beforeChange: [kitCodeRule] }, admin: { description: 'The number under the tube’s barcode. Can’t change.' } },
       { name: 'lot', type: 'relationship', relationTo: 'kit-lots', required: true, index: true },
       {
         name: 'status',
@@ -413,7 +500,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
     slug: 'box-types',
     labels: { singular: 'Box type', plural: 'Box types' },
     admin: { group: GROUP, useAsTitle: 'name', defaultColumns: ['name', 'kitsPerBox', 'insideLength', 'insideWidth', 'insideHeight', 'active', 'placeholder'], description: 'Boxes kits ship in. The packing plan uses how many kits fit each one.' },
-    access: { read: staffRead(o), create: adminAccess(o), update: adminWrite(o), delete: adminWrite(o) },
+    access: { read: staffRead(o), create: adminCreate(o), update: adminUpdate(o), delete: adminWrite(o) },
     hooks: { beforeChange: [stamp] },
     fields: [
       { name: 'name', type: 'text', required: true },
@@ -444,7 +531,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
     slug: 'hubs',
     labels: { singular: 'Hub', plural: 'Hubs' },
     admin: { group: GROUP, useAsTitle: 'name', defaultColumns: ['name', 'active', 'defaultReturn', 'placeholder'], listSearchableFields: ['name'], description: 'Collection points: customers send kits back here, and hub operators batch them for a lab.' },
-    access: { read: staffRead(o), create: adminAccess(o), update: adminWrite(o), delete: adminWrite(o) },
+    access: { read: staffRead(o), create: adminCreate(o), update: adminUpdate(o), delete: adminWrite(o) },
     hooks: {
       beforeChange: [
         stamp,
@@ -478,7 +565,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
     slug: 'labs',
     labels: { singular: 'Lab', plural: 'Labs' },
     admin: { group: GROUP, useAsTitle: 'name', defaultColumns: ['name', 'active', 'placeholder'], listSearchableFields: ['name'], description: 'Sequencing labs. Never shown to customers.' },
-    access: { read: staffRead(o), create: adminAccess(o), update: adminWrite(o), delete: adminWrite(o) },
+    access: { read: staffRead(o), create: adminCreate(o), update: adminUpdate(o), delete: adminWrite(o) },
     hooks: { beforeChange: [stamp] },
     fields: [
       { name: 'name', type: 'text', required: true },
@@ -505,7 +592,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
     slug: 'lab-batches',
     labels: { singular: 'Lab batch', plural: 'Lab batches' },
     admin: { group: GROUP, useAsTitle: 'title', defaultColumns: ['title', 'lab', 'status', 'size', 'shippedAt'], listSearchableFields: ['title'], description: 'Returned kits bundled for a lab.' },
-    access: { read: staffRead(o), create: never, update: staffWrite(o), delete: adminWrite(o) },
+    access: { read: staffRead(o), create: never, update: staffUpdate(o), delete: adminWrite(o) },
     hooks: { beforeChange: [stamp] },
     fields: [
       { name: 'title', type: 'text', access: readOnlyField, admin: { readOnly: true } },
@@ -759,7 +846,7 @@ export function kitCollections(o: ResolvedOptions): CollectionConfig[] {
   }
 
   // `lab-uploads` comes only with plate deliveries.
-  return [KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices, ...(o.results?.plates ? [LabUploads] : [])]
+  return ([KitLots, Kits, KitEvents, BoxTypes, Hubs, Labs, LabBatches, ReturnLabels, KitRefunds, KitNotices, ...(o.results?.plates ? [LabUploads] : [])] as CollectionConfig[]).map((c) => ({ ...c, hooks: { ...c.hooks, beforeOperation: [noteOverride(o)] } }))
 }
 
 /** Stored values keep the site's spelling (`cancelled`), so no data changes; labels use US spelling. */

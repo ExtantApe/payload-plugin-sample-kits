@@ -1,8 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 (2027-01-01)
 
-- Shorter default wording for two missed-date choices, their help heading, the odd-size checkbox and two staff returns headings. Hosts that override these keys see no change.
+**Security release. Every site using `scope` should upgrade. Nothing else to do with `scope`: no option, data or schema changes.**
+
+With `scope`, writes through the API now keep to the request's site on every plugin collection with a site field.
+
+- A new lot, kit, box type, hub or lab made through REST, GraphQL or the Local API with `overrideAccess: false` goes on the request's site. A record naming another site is refused with nothing written, and so is a request with no site. Leaving the site out still stamps it, as before.
+- An update can't change a record's site, on a single update, a bulk update or a lab batch. Sending back the site the record already has is fine, as the admin form does.
+- Duplicates are held to the same rule, and so are version restores on a site that turns versions on. A site field value that isn't a single id is refused, and a blank one is stamped with the request's site.
+- Server code that overrides access (the Local API's default, seeds, webhooks, jobs and the plugin's own actions) is unchanged and can still write to any site.
+- A person on several sites works on the one `scope.of(req)` gives for the request. Moving a record between sites is now for server code only.
+- Single-site installs, with no `scope`, are unchanged by the above.
+
+Also fixed: with no `scope`, MongoDB refused to build the unique index on lot numbers and kit codes, so the app could fail at startup. If you run without `scope`, MongoDB may already hold a plain index under the same name, which blocks the unique one: remove any repeated lot numbers or kit codes, drop `lotNumber_1` on `kit-lots` and `code_1` on `kits` if they aren't unique, and restart.
+
+Tested: 16 new tests in `test/siteScope.test.ts` on Payload 3.92 with in-memory MongoDB and made-up people and records on two made-up sites. They cover create, update, bulk update and duplicate through the Local API with `overrideAccess: false`, create and update through REST and GraphQL, a person with no site, server code writing and moving records with and without a person on the request, and a single-site install. Version restore and blank site values are covered too. Not tested: Payload's multi-tenant plugin itself, and Postgres.
+
+Also added refusal tests for six staff-only functions, with no code change: `unbatchKit` (and `scanUnbatch`), `addBuiltKit` (and a Kitting build through `kittingOnBuild`), `ordersWithLabelProblems`, `boxUsage`, `recalledAwaitingReplacement` and `returnLabelSpend` (and `returnsPage`). Each is called by nobody signed in, by a signed-in person with no kit role, and by kit staff of the other site, and is refused with nothing written and none of the first site's rows returned. Tested: 5 tests in `test/staffOnly.test.ts`, written for Payload 3.92 with in-memory MongoDB and made-up data. The whole suite (438 tests) passes.
+
+Also in this release: shorter default wording for two missed-date choices, their help heading, the odd-size checkbox and two staff returns headings. Hosts that override these keys see no change.
+
 
 ## 0.3.1 (2026-12-11)
 
